@@ -564,7 +564,25 @@ async function buscarPrev(){
   const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status);
   const j = await r.json(), h = j.hourly, d = j.daily;
   H = h.time.map((t, i) => ({t:new Date(t), temp:h.temperature_2m[i], umid:h.relative_humidity_2m[i], pp:h.precipitation_probability[i], mm:h.precipitation[i], code:h.weather_code[i], sw:h.shortwave_radiation[i], gti:h.global_tilted_irradiance ? h.global_tilted_irradiance[i] : null, dia:!!h.is_day[i]}));
+  congelarPassado();
   D = d.time.map((t, i) => ({t:new Date(t + 'T12:00'), code:d.weather_code[i], max:d.temperature_2m_max[i], min:d.temperature_2m_min[i], mm:d.precipitation_sum[i], pp:d.precipitation_probability_max[i], sol:d.shortwave_radiation_sum[i] == null ? null : d.shortwave_radiation_sum[i]/3.6}));
+}
+// Mantém a previsão de cada hora como estava quando ela começou: horas já iniciadas não são revisadas
+// por rodadas novas do modelo. Guardado neste aparelho por 10 dias.
+function congelarPassado(){
+  let snap = {};
+  try { snap = JSON.parse(localStorage.getItem('prevSnap') || '{}'); } catch(e) {}
+  const agora = Date.now(), lim = agora - 10*864e5, campos = ['temp', 'umid', 'pp', 'mm', 'code', 'sw', 'gti'];
+  H = H.map(h => {
+    const fimH = +h.t;
+    if (fimH - 3600000 > agora) return h;          // hora ainda não começou: usa a previsão mais nova
+    const k = String(fimH), s = snap[k];
+    if (s) { const c = {...h}; campos.forEach((f, i) => { c[f] = s[i]; }); return c; }
+    snap[k] = campos.map(f => h[f]);                // primeira vez que vemos esta hora já iniciada: congela
+    return h;
+  });
+  Object.keys(snap).forEach(k => { if (+k < lim) delete snap[k]; });
+  try { localStorage.setItem('prevSnap', JSON.stringify(snap)); } catch(e) {}
 }
 function simularPrev(){
   let s = 7; const rnd = () => (s = (s*16807) % 2147483647) / 2147483647;
