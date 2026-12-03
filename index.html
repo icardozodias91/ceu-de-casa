@@ -76,6 +76,27 @@ input:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid
 button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
 .note{font-size:13px;color:var(--mut)}
+
+/* abas */
+.tabs{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.tabs .wrap{display:flex;gap:4px;padding:0 max(5vw,16px)}
+.tabs a{display:flex;align-items:center;min-height:48px;padding:0 16px;color:var(--mut);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
+.tabs a[aria-current=page]{color:var(--ink);border-color:var(--blue)}
+.tabs a:focus-visible{outline:3px solid var(--blue);outline-offset:-3px}
+
+/* previsão */
+.days{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
+.day{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:grid;gap:4px}
+.day .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.day b{font:700 17px Manrope,sans-serif}
+.day .t{font:800 26px/1.1 Manrope,sans-serif;white-space:nowrap}.day .t span{color:var(--mut);font-weight:600;font-size:18px}
+.day .n{font-size:14px;color:var(--mut)}
+.ic{width:48px;height:48px;flex:none}
+.hrs{display:flex;gap:6px;padding-bottom:6px}
+.hr{flex:none;width:64px;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 4px;font-size:14px}
+.hr .ic{width:36px;height:36px;display:block;margin:2px auto}
+#cmp .big{white-space:normal}
+.hr .tp{font-weight:700;font-size:16px}.hr .pp{color:var(--blue);font-size:13px;min-height:18px}
 </style>
 </head>
 <body>
@@ -89,7 +110,13 @@ button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
   </div>
 </header>
 
+<nav class="tabs" aria-label="Seções"><div class="wrap">
+  <a href="#agora" id="tAgora" aria-current="page">Agora</a>
+  <a href="#previsao" id="tPrev">Previsão</a>
+</div></nav>
+
 <main>
+ <div id="v-agora">
   <section class="band"><div class="wrap">
     <div class="status">
       <span class="pill" id="fresh"><i></i><span id="freshTxt">—</span></span>
@@ -117,6 +144,33 @@ button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
     <div class="hours" id="hours"></div>
     <div class="legend" id="slegend"></div>
   </div></section>
+ </div>
+
+ <div id="v-previsao" hidden>
+  <section class="band"><div class="wrap">
+    <h2>Próximos dias</h2>
+    <p class="lead" id="fcSrc">Previsão do Open-Meteo para o seu bairro. "Sol" é a energia solar prevista por m² no dia: quanto mais, mais as placas geram.</p>
+    <div class="days" id="days"></div>
+  </div></section>
+
+  <section class="band" style="padding-top:0"><div class="wrap">
+    <h2>Próximas 24 horas</h2>
+    <p class="lead">Temperatura e chance de chuva hora a hora.</p>
+    <div class="scroll"><div class="hrs" id="hrs"></div></div>
+  </div></section>
+
+  <section class="band" style="padding-top:0"><div class="wrap">
+    <h2>Medido × previsto</h2>
+    <p class="lead">Como a previsão das últimas 24h se saiu frente aos sensores da estação.</p>
+    <div class="tiles" id="cmp" style="margin-top:0;margin-bottom:18px"></div>
+    <div class="fig"><svg id="chart2" role="img" aria-label="Luz e temperatura medidas comparadas com a previsão"></svg></div>
+    <div class="legend">
+      <span><i style="background:var(--sun)"></i>Luz medida</span>
+      <span><i style="background:var(--hot)"></i>Temperatura medida</span>
+      <span><i style="background:none;border-top:2px dashed var(--blue);height:0"></i>Previsão</span>
+    </div>
+  </div></section>
+ </div>
 
   <section class="band" style="padding-top:0"><div class="wrap">
     <details id="cfg">
@@ -146,9 +200,10 @@ const COND = {
   crepusculo: {nome:'Amanhecer / entardecer', cor:'#e8956a'},
   noite:      {nome:'Noite',             cor:'#1b2a55'}
 };
-const DEF = {ch:'3608423', key:'S08C6PXAOX2HTIB7', lat:-30.03, lon:-51.23, cal:1};
+const DEF = {ch:'3608423', key:'S08C6PXAOX2HTIB7', lat:-30.01, lon:-51.13, cal:1};
 let cfg = {...DEF};
 try { cfg = {...DEF, ...JSON.parse(localStorage.getItem('ceuCfg') || '{}')}; } catch(e) {}
+if (cfg.lat === -30.03 && cfg.lon === -51.23) { cfg.lat = DEF.lat; cfg.lon = DEF.lon; }
 let dados = [], fonte = 'sim', erroFonte = '';
 
 const $ = id => document.getElementById(id);
@@ -214,18 +269,18 @@ function simular(){
     const umid = Math.min(98, 88 - 2*(temp-18) + (chove ? 14 : 0) + (rnd()-0.5)*2);
     const press = 1013.2 + 1.6*Math.sin(i/288*2*Math.PI) - (ontem ? 0 : 1.2*(1-i/150)) + (rnd()-0.5)*0.15;
     bat += (lux > 8000 ? 0.004 : -0.0012); bat = Math.min(4.15, Math.max(3.55, bat));
-    out.push({t, lux, temp, umid, press, chuva: chove ? 60 + rnd()*30 : rnd()*4, bat, rssi: -64 - Math.round(rnd()*6)});
+    out.push({t, lux, temp, umid, press, chuva: chove ? 60 + rnd()*30 : rnd()*4, bat, rssi: -64 - Math.round(rnd()*6), ssid:'Casa_2G'});
   }
   return out;
 }
 
 /* ---------- ThingSpeak ---------- */
 async function buscar(){
-  const u = `https://api.thingspeak.com/channels/${encodeURIComponent(cfg.ch)}/feeds.json?results=300${cfg.key ? '&api_key=' + encodeURIComponent(cfg.key) : ''}`;
+  const u = `https://api.thingspeak.com/channels/${encodeURIComponent(cfg.ch)}/feeds.json?results=300&status=true${cfg.key ? '&api_key=' + encodeURIComponent(cfg.key) : ''}`;
   const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status);
   const j = await r.json(); if (!j.feeds) throw new Error('canal não encontrado');
   const num = v => (v == null || v === '' ? null : parseFloat(v));
-  return j.feeds.map(f => ({t:new Date(f.created_at), lux:num(f.field1), temp:num(f.field2), umid:num(f.field3), press:num(f.field4), chuva:num(f.field5), bat:num(f.field6), rssi:num(f.field7)}))
+  return j.feeds.map(f => ({t:new Date(f.created_at), lux:num(f.field1), temp:num(f.field2), umid:num(f.field3), press:num(f.field4), chuva:num(f.field5), bat:num(f.field6), rssi:num(f.field7), ssid:f.status || null}))
     .filter(f => Date.now() - f.t < 864e5 + 6e5);
 }
 
@@ -297,13 +352,14 @@ function render(){
   const tend = dp == null ? '' : dp <= -1.5 ? 'caindo: o tempo pode virar' : dp >= 1.5 ? 'subindo: tende a firmar' : 'estável';
   const pctCeu = u.k != null ? Math.min(130, u.k*100) : null;
   const batPct = u.bat != null ? Math.max(0, Math.min(100, (u.bat-3.3)/(4.15-3.3)*100)) : null;
+  const ssid = [...dados].reverse().find(d => d.ssid)?.ssid;
   const tiles = [
     {k:'Luz', v:fmt(u.lux*cfg.cal), un:'lux', n: pctCeu != null ? `${fmt(pctCeu)}% do céu limpo` : 'sol abaixo do horizonte', m: pctCeu, mc:'var(--sun)'},
     {k:'Umidade', v:fmt(u.umid), un:'%', n:'umidade relativa', m:u.umid, mc:'var(--blue)'},
     {k:'Pressão', v:fmt(u.press,1), un:'hPa', n: dp == null ? '—' : `${dp > 0 ? '+' : ''}${fmt(dp,1)} em 3h, ${tend}`},
     {k:'Chuva', v: u.chuva == null ? '—' : u.chuva >= 30 ? 'Molhado' : 'Seco', un:'', n: u.chuva == null ? 'sem sensor' : `sensor ${fmt(u.chuva)}% molhado`, m:u.chuva, mc:'#34506e'},
     {k:'Bateria', v:fmt(u.bat,2), un:'V', n: batPct != null ? `cerca de ${fmt(batPct)}%` : '—', m:batPct, mc: batPct != null && batPct < 25 ? 'var(--hot)' : '#27a35a'},
-    {k:'Sinal Wi-Fi', v:fmt(u.rssi), un:'dBm', n: u.rssi == null ? '—' : u.rssi > -67 ? 'bom' : u.rssi > -78 ? 'razoável' : 'fraco'}
+    {k: ssid ? 'Wi-Fi: ' + ssid : 'Sinal Wi-Fi', v:fmt(u.rssi), un:'dBm', n: u.rssi == null ? '—' : u.rssi > -67 ? 'sinal bom' : u.rssi > -78 ? 'sinal razoável' : 'sinal fraco'}
   ];
   $('tiles').innerHTML = tiles.map(t => `<div class="tile"><div class="k">${esc(t.k)}</div><div class="big">${esc(t.v)}${t.un ? `<small>${esc(t.un)}</small>` : ''}</div><div class="n">${esc(t.n)}</div>${t.m != null && t.mc ? `<div class="meter"><b style="width:${Math.min(100, Math.max(0, t.m))}%;background:${t.mc}"></b></div>` : ''}</div>`).join('');
 
@@ -361,8 +417,159 @@ $('form').addEventListener('submit', e => {
 });
 $('bSim').addEventListener('click', () => { cfg = {...cfg, ch:''}; preencher(); try { localStorage.setItem('ceuCfg', JSON.stringify(cfg)); } catch(e) {} carregar(); });
 
-carregar();
-setInterval(() => { if (fonte === 'ts' || !cfg.ch) carregar(); }, 120000);
+/* ---------- previsão (Open-Meteo) ---------- */
+let H = [], D = [], prevFonte = '';
+const LUX_POR_W = 115; // eficácia luminosa aproximada da luz do dia (lux por W/m²)
+function wmo(c){
+  if (c === 0) return 'Céu limpo'; if (c === 1) return 'Predomínio de sol'; if (c === 2) return 'Parcialmente nublado';
+  if (c === 3) return 'Nublado'; if (c === 45 || c === 48) return 'Neblina'; if (c >= 51 && c <= 57) return 'Garoa';
+  if (c >= 61 && c <= 67) return c >= 65 ? 'Chuva forte' : c >= 63 ? 'Chuva' : 'Chuva fraca';
+  if (c >= 80 && c <= 82) return c === 82 ? 'Pancadas fortes' : 'Pancadas de chuva';
+  if (c >= 95) return 'Trovoadas'; if (c >= 71 && c <= 77) return 'Neve'; return '—';
+}
+function icone(c, dia = true){
+  const nv = (cor, tr = '') => `<path transform="${tr}" d="M14 36h22a8 8 0 0 0 0-16 11 11 0 0 0-21-2 8 8 0 0 0-1 18z" fill="${cor}"/>`;
+  let raios = ''; for (let i = 0; i < 8; i++){ const a = i*Math.PI/4; raios += `<line x1="${24+13*Math.cos(a)}" y1="${24+13*Math.sin(a)}" x2="${24+17*Math.cos(a)}" y2="${24+17*Math.sin(a)}"/>`; }
+  const sol = `<circle cx="24" cy="24" r="9" fill="#f2a900"/><g stroke="#f2a900" stroke-width="3" stroke-linecap="round">${raios}</g>`;
+  const lua = `<circle cx="24" cy="24" r="12" fill="#c9d3e6"/><circle cx="31" cy="19" r="10" fill="var(--card)"/>`;
+  const astro = dia ? sol : lua;
+  let s;
+  if (c <= 1) s = c === 0 ? astro : astro + `<g transform="translate(16 14) scale(.65)">${nv('#c3ccd5')}</g>`;
+  else if (c === 2) s = `<g transform="translate(-5 -6)">${astro}</g>` + nv('#c3ccd5', 'translate(2 4)');
+  else if (c === 45 || c === 48) s = nv('#b9c3cd', 'translate(0 -6)') + '<g stroke="#9aa6b2" stroke-width="3" stroke-linecap="round"><line x1="10" y1="37" x2="38" y2="37"/><line x1="14" y1="43" x2="34" y2="43"/></g>';
+  else if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) s = nv('#8794a1', 'translate(0 -6)') + '<g stroke="#2f78d6" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="35" x2="16" y2="42"/><line x1="25" y1="35" x2="23" y2="42"/><line x1="32" y1="35" x2="30" y2="42"/></g>';
+  else if (c >= 95) s = nv('#66717d', 'translate(0 -6)') + '<path d="M26 30l-6 9h5l-3 8 9-11h-5l3-6z" fill="#f2a900"/>';
+  else s = nv('#9aa6b2');
+  return `<svg class="ic" viewBox="0 0 48 48" aria-hidden="true">${s}</svg>`;
+}
+
+async function buscarPrev(){
+  const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + cfg.lat + '&longitude=' + cfg.lon +
+    '&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,weather_code,shortwave_radiation,is_day' +
+    '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,shortwave_radiation_sum' +
+    '&timezone=America%2FSao_Paulo&past_days=1&forecast_days=4';
+  const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json(), h = j.hourly, d = j.daily;
+  H = h.time.map((t, i) => ({t:new Date(t), temp:h.temperature_2m[i], umid:h.relative_humidity_2m[i], pp:h.precipitation_probability[i], mm:h.precipitation[i], code:h.weather_code[i], sw:h.shortwave_radiation[i], dia:!!h.is_day[i]}));
+  D = d.time.map((t, i) => ({t:new Date(t + 'T12:00'), code:d.weather_code[i], max:d.temperature_2m_max[i], min:d.temperature_2m_min[i], mm:d.precipitation_sum[i], pp:d.precipitation_probability_max[i], sol:d.shortwave_radiation_sum[i] == null ? null : d.shortwave_radiation_sum[i]/3.6}));
+}
+function simularPrev(){
+  let s = 7; const rnd = () => (s = (s*16807) % 2147483647) / 2147483647;
+  const ini = new Date(); ini.setHours(0, 0, 0, 0); ini.setDate(ini.getDate() - 1);
+  H = [];
+  for (let i = 0; i < 24*5; i++){
+    const t = new Date(+ini + i*3600000), hr = t.getHours(), dd = Math.floor(i/24);
+    const nuv = [0.5, 0.35, 0.6, 0.85, 0.3][dd], chove = dd === 3 && hr >= 13 && hr <= 18;
+    const el = elevSol(t, cfg.lat, cfg.lon), m = dados.filter(x => Math.abs(x.t - t) <= 1800000 && x.temp != null);
+    const tempM = m.length ? m.reduce((a, b) => a + b.temp, 0)/m.length : null;
+    const temp = tempM != null ? tempM + 0.9 + (rnd() - 0.5) : 24 + [0, 1, -1, -3, 2][dd] + 5*Math.sin((hr - 9.5)/24*2*Math.PI);
+    const sw = el > 0 ? luxLimpo(el)/LUX_POR_W*(1 - 0.7*nuv)*(0.9 + rnd()*0.2) : 0;
+    const code = chove ? 63 : nuv > 0.75 ? 3 : nuv > 0.45 ? 2 : nuv > 0.25 ? 1 : 0;
+    H.push({t, temp, umid:Math.min(97, 90 - 2*(temp - 18)), pp: chove ? 80 : Math.round(nuv*30), mm: chove ? 1.5 + rnd()*2 : 0, code, sw, dia: el > -1});
+  }
+  D = [0, 1, 2, 3, 4].map(dd => {
+    const hs = H.slice(dd*24, dd*24 + 24), ts = hs.map(h => h.temp), mm = hs.reduce((a, b) => a + b.mm, 0);
+    return {t:new Date(+hs[12].t), code: mm > 1 ? 63 : Math.max(...hs.filter(h => h.dia).map(h => h.code)), max:Math.max(...ts), min:Math.min(...ts), mm, pp:Math.max(...hs.map(h => h.pp)), sol:hs.reduce((a, b) => a + b.sw, 0)/1000};
+  });
+}
+async function carregarPrev(){
+  try { await buscarPrev(); prevFonte = 'om'; }
+  catch(e){ simularPrev(); prevFonte = 'sim'; }
+  renderPrev();
+}
+
+function renderPrev(){
+  if (!H.length) return;
+  $('fcSrc').textContent = prevFonte === 'om'
+    ? 'Previsão do Open-Meteo para o seu bairro. "Sol" é a energia solar prevista por m² no dia: quanto mais, mais as placas geram.'
+    : 'Previsão simulada: aqui dentro do Claude a página não acessa a internet. No site hospedado, ela usa o Open-Meteo para o seu bairro.';
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const sem = d => { const s = d.toLocaleDateString('pt-BR', {weekday:'long'}); return s.charAt(0).toUpperCase() + s.slice(1).replace('-feira', ''); };
+  $('days').innerHTML = D.filter(d => d.t >= hoje).slice(0, 4).map((d, i) => `<div class="day">
+    <div class="top"><b>${i === 0 ? 'Hoje' : i === 1 ? 'Amanhã' : esc(sem(d.t))}</b>${icone(d.code)}</div>
+    <div class="n">${esc(wmo(d.code))}</div>
+    <div class="t">${fmt(d.max)}°<span> / ${fmt(d.min)}°</span></div>
+    <div class="n">Chuva: ${fmt(d.pp)}% · ${fmt(d.mm, 1)} mm</div>
+    <div class="n">Sol: ${fmt(d.sol, 1)} kWh/m²</div>
+    <div class="meter"><b style="width:${Math.min(100, (d.sol || 0)/8*100)}%;background:var(--sun)"></b></div></div>`).join('');
+  const agora = Date.now();
+  $('hrs').innerHTML = H.filter(h => +h.t > agora - 1800000).slice(0, 24).map(h => `<div class="hr">
+    <div>${String(h.t.getHours()).padStart(2, '0')}h</div>${icone(h.code, h.dia)}<div class="tp">${fmt(h.temp)}°</div>
+    <div class="pp">${h.pp >= 10 ? fmt(h.pp) + '%' : ''}</div></div>`).join('');
+
+  // comparação
+  const pares = H.filter(h => +h.t <= agora && +h.t >= agora - 864e5).map(h => {
+    const mt = dados.filter(x => Math.abs(x.t - h.t) <= 1800000 && x.temp != null);
+    const ml = dados.filter(x => x.t <= h.t && h.t - x.t < 3600000 && x.lux != null);
+    const mu = mt.filter(x => x.umid != null);
+    return {h, temp: mt.length ? mt.reduce((a, b) => a + b.temp, 0)/mt.length : null,
+      umid: mu.length ? mu.reduce((a, b) => a + b.umid, 0)/mu.length : null,
+      lux: ml.length ? ml.reduce((a, b) => a + b.lux*cfg.cal, 0)/ml.length : null};
+  });
+  const pt = pares.filter(p => p.temp != null && p.h.temp != null), pu = pares.filter(p => p.umid != null && p.h.umid != null);
+  const pl = pares.filter(p => p.lux != null && p.h.sw*LUX_POR_W > 500);
+  const media = a => a.reduce((x, y) => x + y, 0)/a.length;
+  const tiles = [];
+  if (pt.length){
+    const mae = media(pt.map(p => Math.abs(p.h.temp - p.temp))), bias = media(pt.map(p => p.h.temp - p.temp));
+    tiles.push({k:'Temperatura', v:fmt(mae, 1), un:'° erro médio', n: bias > 0.3 ? `previsão ${fmt(bias, 1)}° mais quente` : bias < -0.3 ? `previsão ${fmt(-bias, 1)}° mais fria` : 'sem tendência'});
+  }
+  if (pl.length){
+    const r = pl.reduce((a, p) => a + p.lux, 0)/pl.reduce((a, p) => a + p.h.sw*LUX_POR_W, 0);
+    tiles.push({k:'Luz do sol', v:fmt(r*100), un:'% do previsto', n: r > 1.1 ? 'mais sol que o previsto' : r < 0.9 ? 'menos sol que o previsto' : 'bateu com a previsão'});
+  }
+  if (pu.length){ const b = media(pu.map(p => p.h.umid - p.umid)); tiles.push({k:'Umidade', v:(b > 0 ? '+' : '') + fmt(b), un:'pontos', n: 'previsão menos medido'}); }
+  if (pares.length){
+    const mm = pares.reduce((a, p) => a + (p.h.mm || 0), 0), molh = dados.filter(x => agora - x.t <= 864e5 && x.chuva >= 30).length*5;
+    tiles.push({k:'Chuva em 24h', v:fmt(mm, 1), un:'mm previstos', n: molh ? `sensor molhado por ${dur(molh*60000)}` : 'sensor não detectou chuva'});
+  }
+  $('cmp').innerHTML = tiles.length ? tiles.map(t => `<div class="tile"><div class="k">${esc(t.k)}</div><div class="big">${esc(t.v)}<small>${esc(t.un)}</small></div><div class="n">${esc(t.n)}</div></div>`).join('')
+    : '<p class="note">Ainda não há leituras suficientes da estação para comparar.</p>';
+  draw2();
+}
+
+const svg2 = $('chart2');
+function draw2(){
+  if (!H.length || !svg2.clientWidth) return;
+  const W = svg2.clientWidth, Ht = svg2.clientHeight, nar = W < 520, agora = Date.now();
+  const L = nar ? 40 : 54, R = nar ? 14 : 24, T = 10, B = 26, hL = (Ht - T - B)*0.58, gap = 18, hT = Ht - T - B - hL - gap;
+  const t0 = agora - 864e5, t1 = agora, X = t => L + (t - t0)/(t1 - t0)*(W - L - R);
+  const hs = H.filter(h => +h.t >= t0 - 3600000 && +h.t <= t1 + 3600000), ds = dados.filter(d => +d.t >= t0);
+  const maxL = Math.max(10000, ...hs.map(h => h.sw*LUX_POR_W), ...ds.map(d => (d.lux || 0)*cfg.cal))*1.05, YL = v => T + hL - v/maxL*hL;
+  const ts = [...hs.map(h => h.temp), ...ds.map(d => d.temp)].filter(v => v != null);
+  const tmin = Math.floor(Math.min(...ts) - 1), tmax = Math.ceil(Math.max(...ts) + 1), y0 = T + hL + gap, YT = v => y0 + hT - (v - tmin)/(tmax - tmin || 1)*hT;
+  const clip = `<clipPath id="cp2"><rect x="${L}" y="0" width="${W - L - R}" height="${Ht}"/></clipPath>`;
+  let s = clip;
+  for (let v = 0; v <= maxL; v += maxL > 80000 ? 40000 : 20000) s += `<line x1="${L}" x2="${W-R}" y1="${YL(v)}" y2="${YL(v)}" stroke="var(--line)"/><text x="${L-6}" y="${YL(v)+4}" text-anchor="end" font-size="12" fill="var(--mut)">${v ? fmt(v/1000) + 'k' : '0'}</text>`;
+  for (let v = tmin; v <= tmax; v += (tmax - tmin > 10 ? 4 : 2)) s += `<line x1="${L}" x2="${W-R}" y1="${YT(v)}" y2="${YT(v)}" stroke="var(--line)"/><text x="${L-6}" y="${YT(v)+4}" text-anchor="end" font-size="12" fill="var(--mut)">${v}°</text>`;
+  s += '<g clip-path="url(#cp2)">';
+  const dl = ds.filter(d => d.lux != null);
+  if (dl.length > 1) s += `<path d="M${X(+dl[0].t)},${YL(0)} L${dl.map(d => `${X(+d.t).toFixed(1)},${YL(d.lux*cfg.cal).toFixed(1)}`).join(' L')} L${X(+dl[dl.length-1].t)},${YL(0)} Z" fill="var(--sun)" opacity=".85"/>`;
+  // irradiância é média da hora anterior: desenha no meio do intervalo
+  s += `<path d="M${hs.map(h => `${X(+h.t - 1800000).toFixed(1)},${YL(h.sw*LUX_POR_W).toFixed(1)}`).join(' L')}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-dasharray="6 4"/>`;
+  const dt = ds.filter(d => d.temp != null);
+  if (dt.length > 1) s += `<path d="M${dt.map(d => `${X(+d.t).toFixed(1)},${YT(d.temp).toFixed(1)}`).join(' L')}" fill="none" stroke="var(--hot)" stroke-width="2.5" stroke-linejoin="round"/>`;
+  else if (dt.length === 1) s += `<circle cx="${X(+dt[0].t)}" cy="${YT(dt[0].temp)}" r="4" fill="var(--hot)"/>`;
+  s += `<path d="M${hs.map(h => `${X(+h.t).toFixed(1)},${YT(h.temp).toFixed(1)}`).join(' L')}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-dasharray="6 4"/></g>`;
+  const passoH = nar ? 6 : 3, d0 = new Date(t0); d0.setMinutes(0, 0, 0);
+  for (let t = +d0; t <= t1; t += 3600000){ const h = new Date(t).getHours(); if (t < t0 || h % passoH) continue;
+    s += `<text x="${X(t)}" y="${Ht-8}" text-anchor="middle" font-size="12" fill="var(--mut)">${String(h).padStart(2, '0')}h</text>`; }
+  svg2.innerHTML = s;
+}
+const ro2 = new ResizeObserver(draw2); ro2.observe(svg2);
+
+/* ---------- abas ---------- */
+function rota(){
+  const p = location.hash === '#previsao' ? 'previsao' : 'agora';
+  $('v-agora').hidden = p !== 'agora'; $('v-previsao').hidden = p !== 'previsao';
+  $('tAgora').toggleAttribute('aria-current', p === 'agora'); $('tPrev').toggleAttribute('aria-current', p === 'previsao');
+  if (p === 'agora') $('tAgora').setAttribute('aria-current', 'page'); else $('tPrev').setAttribute('aria-current', 'page');
+}
+window.addEventListener('hashchange', rota); rota();
+
+carregar().then(carregarPrev);
+setInterval(() => { if (fonte === 'ts' || !cfg.ch) carregar().then(renderPrev); }, 120000);
+setInterval(carregarPrev, 1800000);
 }
 </script>
 </body>
