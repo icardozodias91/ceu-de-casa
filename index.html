@@ -711,7 +711,9 @@ const minDia = () => Math.round((+INICIO_OP - +iniDia(0))/864e5);
 function integra(pts){ let e = 0; for (let i = 1; i < pts.length; i++){ const dt = (pts[i].t - pts[i-1].t)/3600000; if (dt <= 1/3) e += (pts[i].p + pts[i-1].p)/2*dt; } return e; }
 async function carregarDia(k){
   const ini = iniDia(k), fim = +ini + 864e5, key = ymd(ini);
-  const c = cacheDia[key] || (cacheDia[key] = {});
+  // previsões de hoje e dos próximos dias são buscadas de novo a cada 15 min (os modelos são atualizados ao longo do dia)
+  let c = cacheDia[key];
+  if (!c || (k >= 0 && Date.now() - c.ts > 900000)) c = cacheDia[key] = {ts:Date.now()};
   let hs = H.filter(h => +h.t > +ini && +h.t <= fim);
   if (hs.length < 20){
     if (!c.hs){
@@ -849,7 +851,7 @@ window.addEventListener('hashchange', rota); rota();
 
 carregar().then(carregarPrev);
 setInterval(() => { if (fonte === 'ts' || !cfg.ch) carregar().then(carregarReal).then(renderPrev); }, 120000);
-setInterval(carregarPrev, 1800000);
+setInterval(carregarPrev, 900000);
 }
 </script>
 </body>
