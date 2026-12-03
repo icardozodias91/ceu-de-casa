@@ -167,7 +167,7 @@ button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
 
   <section class="band" style="padding-top:0"><div class="wrap">
     <h2>Potência ao longo do dia</h2>
-    <p class="lead">Real, estimada pela estação e prevista. Use as setas para ver os dias anteriores e a previsão dos próximos dias.</p>
+    <p class="lead">Real, estimada pela estação e prevista. Use as setas para ver os dias desde 25/11, quando o sistema entrou em operação, e a previsão dos próximos 7 dias.</p>
     <div class="dnav"><button type="button" id="dPrev" aria-label="Dia anterior">‹</button><span id="dLbl">Hoje</span><button type="button" id="dNext" aria-label="Próximo dia">›</button><button type="button" id="dHoje">Hoje</button></div>
     <p class="note" id="dRes" style="margin:0 0 8px"></p>
     <div class="fig"><svg id="chart3" role="img" aria-label="Potência das placas ao longo do dia: real, pela estação e pela previsão"></svg></div>
@@ -706,6 +706,8 @@ function renderGer(){
 let diaSel = 0, vis = null; const cacheDia = {};
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function iniDia(k){ const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + k); return d; }
+const INICIO_OP = new Date(2026, 10, 25), MAX_DIAS = 7; // operação desde 25/11/2026; previsão confiável até ~7 dias
+const minDia = () => Math.round((+INICIO_OP - +iniDia(0))/864e5);
 function integra(pts){ let e = 0; for (let i = 1; i < pts.length; i++){ const dt = (pts[i].t - pts[i-1].t)/3600000; if (dt <= 1/3) e += (pts[i].p + pts[i-1].p)/2*dt; } return e; }
 async function carregarDia(k){
   const ini = iniDia(k), fim = +ini + 864e5, key = ymd(ini);
@@ -743,7 +745,7 @@ async function carregarDia(k){
   return {k, ini, prev, real:rl, est, ePrev:prev.reduce((a, c) => a + c.p, 0), eEst:est.length > 1 ? integra(est) : null, eReal};
 }
 async function mostrarDia(k){
-  diaSel = Math.max(-90, Math.min(3, k));
+  diaSel = Math.max(minDia(), Math.min(MAX_DIAS, k));
   if (diaSel !== 0) $('dLbl').textContent = 'carregando…';
   const v = await carregarDia(diaSel);
   if (v.k !== diaSel) return; // o usuário já trocou de dia
@@ -751,7 +753,7 @@ async function mostrarDia(k){
   const d = v.ini, sem = d.toLocaleDateString('pt-BR', {weekday:'short'}).replace('.', '');
   $('dLbl').textContent = diaSel === 0 ? 'Hoje' : diaSel === -1 ? 'Ontem' : diaSel === 1 ? 'Amanhã'
     : sem.charAt(0).toUpperCase() + sem.slice(1) + ', ' + d.toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit'});
-  $('dPrev').disabled = diaSel <= -90; $('dNext').disabled = diaSel >= 3; $('dHoje').disabled = diaSel === 0;
+  $('dPrev').disabled = diaSel <= minDia(); $('dNext').disabled = diaSel >= MAX_DIAS; $('dHoje').disabled = diaSel === 0;
   const partes = [];
   if (v.eReal != null) partes.push(`Real: ${kwh(v.eReal)} kWh${diaSel === 0 ? ' até agora' : ''}`);
   else if (diaSel < 0) partes.push('Sem dados reais neste dia');
