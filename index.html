@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Céu de Casa</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calmo e direto, como uma janela que mostra o céu de casa.
+   IDEA: a página se comporta como uma janela: o topo é o céu agora, desenhado conforme os sensores.
+   PICTURE: cena do céu em largura total (sol/nuvens/chuva/lua) com o telhado e as placas solares.
+   COLOUR and TYPE: as cores do próprio céu (azul, cinza, ardósia, azul-noite) + amarelo de luz e laranja de temperatura; Manrope + Inter.
+   LAYOUT: céu no topo, leituras em fileira, gráfico de 24h, faixa do céu ao longo do dia, ajustes no fim. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b121c);--ink:light-dark(#0f1d2b,#e7eef6);--mut:light-dark(#566577,#9aabbd);--line:light-dark(#e3e8ee,#1f2b3a);--card:light-dark(#f6f8fb,#111b28);--sun:#f2a900;--hot:#e0572b;--blue:#2f78d6}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:Manrope,Inter,sans-serif}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.fig{position:relative;min-height:340px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+
+/* céu */
+.sky{position:relative;min-height:clamp(320px,46vh,440px);color:#fff;overflow:hidden;transition:background .8s}
+.sky svg{position:absolute;inset:0;width:100%;height:100%}
+.sky .txt{position:relative;z-index:1;max-width:1240px;margin:0 auto;padding:clamp(22px,4vw,48px) max(5vw,16px)}
+.sky h1{margin:0;font-size:clamp(32px,5vw,52px);line-height:1.05;font-weight:800;text-wrap:balance;text-shadow:0 1px 12px rgba(0,0,0,.25)}
+.sky .temp{font:800 clamp(56px,10vw,104px)/1 Manrope,sans-serif;letter-spacing:-.03em;margin-top:6px;text-shadow:0 2px 16px rgba(0,0,0,.25)}
+.sky .sub{font-size:16px;opacity:.92;margin-top:8px;text-shadow:0 1px 8px rgba(0,0,0,.3)}
+.c-limpo{background:linear-gradient(#1d6ad1,#8cc6ff)}
+.c-parcial{background:linear-gradient(#3574bd,#b0d1ee)}
+.c-nublado{background:linear-gradient(#5c6875,#b9c3cd)}
+.c-encoberto{background:linear-gradient(#47525e,#8e99a5)}
+.c-chuva{background:linear-gradient(#2e3842,#66737f)}
+.c-crepusculo{background:linear-gradient(#26366a,#ee9a64)}
+.c-noite{background:linear-gradient(#081128,#1b2a55)}
+@media(prefers-reduced-motion:no-preference){.drop{animation:fall 1s linear infinite}@keyframes fall{from{transform:translateY(-40px)}to{transform:translateY(60px)}}}
+
+/* status */
+.status{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font-size:14px;color:var(--mut)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:var(--card);border:1px solid var(--line);color:var(--ink);font-weight:500}
+.pill i{width:8px;height:8px;border-radius:50%;background:#27a35a}
+.pill.warn i{background:#e0572b}
+.alert{margin-top:12px;padding:12px 14px;border-radius:10px;background:light-dark(#fff4ec,#2a1a12);color:light-dark(#8a3510,#ffb38f);font-size:15px}
+.alert:empty{display:none}
+
+/* leituras */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:12px;margin-top:20px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.tile .k{font-size:14px;color:var(--mut)}
+.tile .big{font-size:30px;font-weight:800;line-height:1.15;white-space:nowrap}
+.tile .big small{font-size:16px;font-weight:600;color:var(--mut);margin-left:3px}
+.tile .n{font-size:14px;color:var(--mut);margin-top:2px}
+.meter{height:6px;border-radius:3px;background:var(--line);margin-top:8px;overflow:hidden}.meter b{display:block;height:100%;border-radius:3px}
+
+h2{font-size:24px;line-height:1.2;margin:0 0 4px}
+.lead{color:var(--mut);margin:0 0 14px;font-size:15px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mut);margin-top:10px}
+.legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.legend i{width:14px;height:10px;border-radius:2px;display:inline-block}
+
+.strip{display:flex;height:34px;border-radius:8px;overflow:hidden;margin-top:6px}
+.strip div{flex:1}
+.hours{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);margin-top:4px}
+
+/* ajustes */
+details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px 16px}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;padding:8px 0 16px}
+label{display:grid;gap:4px;font-size:14px;color:var(--mut)}
+input{font:16px Inter,sans-serif;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
+input:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+.note{font-size:13px;color:var(--mut)}
+</style>
+</head>
+<body>
+
+<header class="sky c-limpo" id="sky">
+  <svg id="scene" viewBox="0 0 1000 400" preserveAspectRatio="xMaxYMax slice" aria-hidden="true"></svg>
+  <div class="txt">
+    <h1 id="cond">Carregando o céu…</h1>
+    <div class="temp" id="temp">--°</div>
+    <div class="sub" id="sub"></div>
+  </div>
+</header>
+
+<main>
+  <section class="band"><div class="wrap">
+    <div class="status">
+      <span class="pill" id="fresh"><i></i><span id="freshTxt">—</span></span>
+      <span id="src"></span>
+    </div>
+    <div class="alert" id="alert"></div>
+    <div class="tiles" id="tiles"></div>
+  </div></section>
+
+  <section class="band" style="padding-top:0"><div class="wrap">
+    <h2>Últimas 24 horas</h2>
+    <p class="lead">A área amarela é a luz medida; a linha tracejada é quanto haveria com céu limpo naquele horário.</p>
+    <div class="fig" id="fig"><svg id="chart" role="img" aria-label="Gráfico de luz e temperatura nas últimas 24 horas"></svg></div>
+    <div class="legend">
+      <span><i style="background:var(--sun)"></i>Luz medida</span>
+      <span><i style="background:none;border-top:2px dashed var(--mut);height:0"></i>Céu limpo (estimado)</span>
+      <span><i style="background:var(--hot)"></i>Temperatura</span>
+    </div>
+  </div></section>
+
+  <section class="band" style="padding-top:0"><div class="wrap">
+    <h2>O céu ao longo do dia</h2>
+    <p class="lead">Cada fatia é uma leitura de 5min, colorida pela condição detectada.</p>
+    <div class="strip" id="strip"></div>
+    <div class="hours" id="hours"></div>
+    <div class="legend" id="slegend"></div>
+  </div></section>
+
+  <section class="band" style="padding-top:0"><div class="wrap">
+    <details id="cfg">
+      <summary>Conectar à estação (ThingSpeak)</summary>
+      <form id="form">
+        <label>ID do canal<input id="fCh" inputmode="numeric" placeholder="ex.: 2789123" autocomplete="off"></label>
+        <label>Read API Key (se o canal for privado)<input id="fKey" autocomplete="off"></label>
+        <label>Latitude<input id="fLat" inputmode="decimal"></label>
+        <label>Longitude<input id="fLon" inputmode="decimal"></label>
+        <label>Fator de calibração da luz<input id="fCal" inputmode="decimal"></label>
+        <div class="btns"><button class="pri" type="submit">Salvar e carregar</button><button type="button" id="bSim">Usar dados simulados</button></div>
+      </form>
+      <p class="note">O fator de calibração compensa a cúpula difusora: num dia de céu totalmente limpo ao meio-dia, ajuste até o "% do céu limpo" ficar perto de 90–100%. As chaves ficam só neste navegador.</p>
+    </details>
+    <p class="note" id="simnote" style="margin-top:14px"></p>
+  </div></section>
+</main>
+
+<script>
+{
+const COND = {
+  limpo:      {nome:'Céu limpo',         cor:'#3d8de6'},
+  parcial:    {nome:'Sol entre nuvens',  cor:'#8fbbe3'},
+  nublado:    {nome:'Nublado',           cor:'#9aa6b2'},
+  encoberto:  {nome:'Muito fechado',     cor:'#5f6b77'},
+  chuva:      {nome:'Chovendo',          cor:'#34506e'},
+  crepusculo: {nome:'Amanhecer / entardecer', cor:'#e8956a'},
+  noite:      {nome:'Noite',             cor:'#1b2a55'}
+};
+const DEF = {ch:'3608423', key:'S08C6PXAOX2HTIB7', lat:-30.03, lon:-51.23, cal:1};
+let cfg = {...DEF};
+try { cfg = {...DEF, ...JSON.parse(localStorage.getItem('ceuCfg') || '{}')}; } catch(e) {}
+let dados = [], fonte = 'sim', erroFonte = '';
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (v, c=0) => (v == null || isNaN(v)) ? '—' : v.toLocaleString('pt-BR', {minimumFractionDigits:c, maximumFractionDigits:c});
+const hhmm = d => d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'});
+function dur(ms){ const m = Math.round(ms/60000); if (m < 60) return m + 'min'; const h = Math.floor(m/60), r = m%60; return r ? `${h}h${String(r).padStart(2,'0')}min` : `${h}h`; }
+
+/* ---------- sol ---------- */
+function elevSol(d, lat, lon){
+  const rad = Math.PI/180, n = d.getTime()/86400000 + 2440587.5 - 2451545.0;
+  const L = (280.46 + 0.9856474*n) % 360, g = ((357.528 + 0.9856003*n) % 360) * rad;
+  const lam = (L + 1.915*Math.sin(g) + 0.02*Math.sin(2*g)) * rad, eps = (23.439 - 0.0000004*n) * rad;
+  const ra = Math.atan2(Math.cos(eps)*Math.sin(lam), Math.cos(lam)), dec = Math.asin(Math.sin(eps)*Math.sin(lam));
+  const gmst = (18.697374558 + 24.06570982441908*n) % 24, ha = (gmst*15 + lon)*rad - ra;
+  return Math.asin(Math.sin(lat*rad)*Math.sin(dec) + Math.cos(lat*rad)*Math.cos(dec)*Math.cos(ha)) / rad;
+}
+function luxLimpo(el){ // estimativa de iluminância horizontal com céu limpo
+  if (el <= 0) return 0;
+  const s = Math.sin(el*Math.PI/180);
+  return 128000*s*Math.exp(-0.21/s) + 15000*Math.sqrt(s);
+}
+
+/* ---------- classificação ---------- */
+function classificar(arr){
+  arr.forEach((r, i) => {
+    r.el = elevSol(r.t, cfg.lat, cfg.lon);
+    r.clear = luxLimpo(r.el);
+    r.k = r.clear > 500 && r.lux != null ? (r.lux*cfg.cal)/r.clear : null;
+    const jan = arr.slice(Math.max(0, i-5), i+1).map(x => x.k).filter(x => x != null);
+    let cv = 0;
+    if (jan.length >= 3){ const m = jan.reduce((a,b)=>a+b,0)/jan.length; cv = m > 0 ? Math.sqrt(jan.reduce((a,b)=>a+(b-m)**2,0)/jan.length)/m : 0; }
+    r.cv = cv;
+    let c;
+    if (r.chuva != null && r.chuva >= 30) c = 'chuva';
+    else if (r.el < -6) c = 'noite';
+    else if (r.el < 4 || r.k == null) c = 'crepusculo';
+    else if (r.k >= 0.65 && cv < 0.2) c = 'limpo';
+    else if (r.k >= 0.35 || cv >= 0.25) c = 'parcial';
+    else if (r.k >= 0.15) c = 'nublado';
+    else c = 'encoberto';
+    r.c = c;
+  });
+  return arr;
+}
+
+/* ---------- dados simulados ---------- */
+function simular(){
+  let s = 20261203; const rnd = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s>>>15, 1|s); t = t + Math.imul(t ^ t>>>7, 61|t) ^ t; return ((t ^ t>>>14) >>> 0) / 4294967296; };
+  const fim = new Date(Math.floor(Date.now()/300000)*300000), out = [];
+  let cob = 0.2, bat = 3.92;
+  for (let i = 287; i >= 0; i--){
+    const t = new Date(fim - i*300000), h = t.getHours() + t.getMinutes()/60;
+    const ontem = i > 150;
+    const alvo = ontem ? (h > 13 ? 0.85 : 0.35) : (h < 11 ? 0.12 : 0.45);
+    cob += (alvo - cob)*0.08 + (rnd()-0.5)*0.12; cob = Math.min(1, Math.max(0, cob));
+    const chove = ontem && h >= 16 && h < 17.4;
+    const el = elevSol(t, cfg.lat, cfg.lon), cl = luxLimpo(el);
+    let tr = 1 - 0.8*cob; if (cob > 0.3 && cob < 0.7 && rnd() < 0.35) tr = 0.95;
+    if (chove) tr = 0.07;
+    const lux = el > -3 ? Math.max(cl*tr*(0.94+rnd()*0.1), el > 0 ? 40 : 2) : 1.5;
+    const temp = 23.5 + 5.5*Math.sin((h-9.5)/24*2*Math.PI) - (chove ? 3.5 : 0) - cob*1.5 + (rnd()-0.5)*0.3;
+    const umid = Math.min(98, 88 - 2*(temp-18) + (chove ? 14 : 0) + (rnd()-0.5)*2);
+    const press = 1013.2 + 1.6*Math.sin(i/288*2*Math.PI) - (ontem ? 0 : 1.2*(1-i/150)) + (rnd()-0.5)*0.15;
+    bat += (lux > 8000 ? 0.004 : -0.0012); bat = Math.min(4.15, Math.max(3.55, bat));
+    out.push({t, lux, temp, umid, press, chuva: chove ? 60 + rnd()*30 : rnd()*4, bat, rssi: -64 - Math.round(rnd()*6)});
+  }
+  return out;
+}
+
+/* ---------- ThingSpeak ---------- */
+async function buscar(){
+  const u = `https://api.thingspeak.com/channels/${encodeURIComponent(cfg.ch)}/feeds.json?results=300${cfg.key ? '&api_key=' + encodeURIComponent(cfg.key) : ''}`;
+  const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status);
+  const j = await r.json(); if (!j.feeds) throw new Error('canal não encontrado');
+  const num = v => (v == null || v === '' ? null : parseFloat(v));
+  return j.feeds.map(f => ({t:new Date(f.created_at), lux:num(f.field1), temp:num(f.field2), umid:num(f.field3), press:num(f.field4), chuva:num(f.field5), bat:num(f.field6), rssi:num(f.field7)}))
+    .filter(f => Date.now() - f.t < 864e5 + 6e5);
+}
+
+async function carregar(){
+  erroFonte = '';
+  if (cfg.ch){
+    try { dados = await buscar(); fonte = 'ts'; }
+    catch(e){ dados = simular(); fonte = 'sim'; erroFonte = `Não consegui ler o canal ${cfg.ch} (${e.message}). Se você está vendo esta página dentro do Claude, é esperado: aqui ela não pode acessar sites externos. Hospedada por você, ela funciona. Mostrando dados simulados.`; }
+  } else { dados = simular(); fonte = 'sim'; }
+  classificar(dados); render();
+}
+
+/* ---------- desenho do céu ---------- */
+function cena(c, el){
+  const nuvem = (x, y, sc, cor, op=1) => `<use href="#nv" transform="translate(${x} ${y}) scale(${sc})" fill="${cor}" opacity="${op}"/>`;
+  let s = `<defs><radialGradient id="gl"><stop offset="0" stop-color="#fff6c8" stop-opacity=".9"/><stop offset="1" stop-color="#ffd35a" stop-opacity="0"/></radialGradient>
+    <g id="nv"><circle cx="60" cy="62" r="30"/><circle cx="102" cy="46" r="42"/><circle cx="148" cy="64" r="28"/><rect x="60" y="60" width="88" height="32"/></g></defs>`;
+  if (c === 'noite'){
+    for (let i = 0; i < 40; i++){ const x = (i*137)%1000, y = (i*71)%240; s += `<circle cx="${x}" cy="${y+10}" r="${i%3 ? 1.2 : 2}" fill="#fff" opacity="${0.4 + (i%5)/10}"/>`; }
+    s += `<circle cx="800" cy="110" r="40" fill="#f3f1e3"/><circle cx="818" cy="98" r="36" fill="#0f1c40"/>`;
+  }
+  if (['limpo','parcial','crepusculo'].includes(c)){
+    const y = c === 'crepusculo' ? 270 : 120;
+    s += `<circle cx="790" cy="${y}" r="140" fill="url(#gl)"/><circle cx="790" cy="${y}" r="54" fill="${c==='crepusculo' ? '#ffb15e' : '#ffd84d'}"/>`;
+  }
+  const nv = {limpo:[[470,40,.7,'#fff',.85]], parcial:[[80,70,1,'#fff',.95],[560,40,.8,'#fff',.9],[700,150,1.1,'#f2f6fa',.95]],
+    nublado:[[-20,40,1.4,'#e3e8ed'],[240,20,1.2,'#d6dde4'],[480,60,1.5,'#e3e8ed'],[740,20,1.3,'#d0d8e0'],[340,140,1.1,'#c5ced8']],
+    encoberto:[[-40,20,1.6,'#a8b2bc'],[220,0,1.5,'#9aa5b0'],[470,30,1.7,'#a8b2bc'],[720,0,1.6,'#919ca8'],[120,120,1.3,'#8a95a1'],[600,130,1.3,'#8a95a1']],
+    chuva:[[-40,10,1.6,'#7c8792'],[220,-10,1.5,'#6e7985'],[470,20,1.7,'#7c8792'],[720,-10,1.6,'#66717d'],[340,100,1.3,'#5e6975']],
+    crepusculo:[[160,90,.9,'#f6c9b0',.7]], noite:[[200,120,1,'#26345e',.8]]}[c] || [];
+  nv.forEach(n => s += nuvem(...n));
+  if (c === 'chuva'){
+    s += '<g stroke="#cfe0f0" stroke-width="2.5" stroke-linecap="round" opacity=".75">';
+    for (let i = 0; i < 60; i++){ const x = (i*61)%1000, y = 170 + (i*37)%120; s += `<line class="drop" style="animation-delay:-${(i%10)/10}s" x1="${x}" y1="${y}" x2="${x-6}" y2="${y+18}"/>`; }
+    s += '</g>';
+  }
+  // telhado com placas solares
+  const tel = c === 'noite' ? '#0a1124' : '#26313d', pl = c === 'noite' ? '#1a2a52' : '#1f4f86', br = c === 'noite' ? '#2a3d6b' : '#6fa6dc';
+  s += `<path d="M560 400 L700 318 L1000 318 L1000 400 Z" fill="${tel}"/>`;
+  for (let i = 0; i < 4; i++){ const x = 700 + i*66; s += `<path d="M${x+8} 328 L${x+66} 328 L${x+50} 382 L${x-8} 382 Z" fill="${pl}" stroke="${br}" stroke-width="1.5"/><line x1="${x+29}" y1="328" x2="${x+21}" y2="382" stroke="${br}" stroke-width="1"/>`; }
+  s += `<path d="M0 400 L0 372 Q250 352 560 380 L560 400 Z" fill="${tel}" opacity=".55"/>`;
+  return s;
+}
+
+/* ---------- render ---------- */
+function render(){
+  if (!dados.length){ $('cond').textContent = 'Sem leituras nas últimas 24h'; return; }
+  const u = dados[dados.length-1], cn = COND[u.c];
+  $('sky').className = 'sky c-' + u.c;
+  $('scene').innerHTML = cena(u.c, u.el);
+  $('cond').textContent = cn.nome;
+  $('temp').textContent = u.temp == null ? '--°' : fmt(u.temp, 1) + '°';
+  const temps = dados.map(d => d.temp).filter(v => v != null);
+  $('sub').textContent = temps.length ? `Mín ${fmt(Math.min(...temps),1)}° · Máx ${fmt(Math.max(...temps),1)}° nas últimas 24h` : '';
+
+  const idade = Date.now() - u.t, velho = idade > 20*60000;
+  $('fresh').className = 'pill' + (velho ? ' warn' : '');
+  $('freshTxt').textContent = `Última leitura ${hhmm(u.t)} (há ${dur(idade)})`;
+  $('src').textContent = fonte === 'ts' ? `ThingSpeak · canal ${cfg.ch}` : 'Dados simulados';
+  const avisos = [];
+  if (erroFonte) avisos.push(erroFonte);
+  if (velho && fonte === 'ts') avisos.push(`A estação não envia dados há ${dur(idade)}. Pode ser Wi-Fi, bateria ou energia.`);
+  if (u.bat != null && u.bat < 3.45) avisos.push(`Bateria baixa (${fmt(u.bat,2)} V).`);
+  $('alert').textContent = avisos.join(' ');
+
+  // tendência de pressão em 3h
+  const p3 = dados.find(d => u.t - d.t <= 3*3600000 && d.press != null);
+  const dp = (p3 && u.press != null) ? u.press - p3.press : null;
+  const tend = dp == null ? '' : dp <= -1.5 ? 'caindo: o tempo pode virar' : dp >= 1.5 ? 'subindo: tende a firmar' : 'estável';
+  const pctCeu = u.k != null ? Math.min(130, u.k*100) : null;
+  const batPct = u.bat != null ? Math.max(0, Math.min(100, (u.bat-3.3)/(4.15-3.3)*100)) : null;
+  const tiles = [
+    {k:'Luz', v:fmt(u.lux*cfg.cal), un:'lux', n: pctCeu != null ? `${fmt(pctCeu)}% do céu limpo` : 'sol abaixo do horizonte', m: pctCeu, mc:'var(--sun)'},
+    {k:'Umidade', v:fmt(u.umid), un:'%', n:'umidade relativa', m:u.umid, mc:'var(--blue)'},
+    {k:'Pressão', v:fmt(u.press,1), un:'hPa', n: dp == null ? '—' : `${dp > 0 ? '+' : ''}${fmt(dp,1)} em 3h, ${tend}`},
+    {k:'Chuva', v: u.chuva == null ? '—' : u.chuva >= 30 ? 'Molhado' : 'Seco', un:'', n: u.chuva == null ? 'sem sensor' : `sensor ${fmt(u.chuva)}% molhado`, m:u.chuva, mc:'#34506e'},
+    {k:'Bateria', v:fmt(u.bat,2), un:'V', n: batPct != null ? `cerca de ${fmt(batPct)}%` : '—', m:batPct, mc: batPct != null && batPct < 25 ? 'var(--hot)' : '#27a35a'},
+    {k:'Sinal Wi-Fi', v:fmt(u.rssi), un:'dBm', n: u.rssi == null ? '—' : u.rssi > -67 ? 'bom' : u.rssi > -78 ? 'razoável' : 'fraco'}
+  ];
+  $('tiles').innerHTML = tiles.map(t => `<div class="tile"><div class="k">${esc(t.k)}</div><div class="big">${esc(t.v)}${t.un ? `<small>${esc(t.un)}</small>` : ''}</div><div class="n">${esc(t.n)}</div>${t.m != null && t.mc ? `<div class="meter"><b style="width:${Math.min(100, Math.max(0, t.m))}%;background:${t.mc}"></b></div>` : ''}</div>`).join('');
+
+  // faixa
+  $('strip').innerHTML = dados.map(d => `<div style="background:${COND[d.c].cor}" title="${esc(hhmm(d.t) + ' · ' + COND[d.c].nome)}"></div>`).join('');
+  const t0 = dados[0].t, t1 = u.t, marks = [0, .25, .5, .75, 1].map(f => new Date(+t0 + (t1 - t0)*f));
+  $('hours').innerHTML = marks.map(m => `<span>${esc(hhmm(m))}</span>`).join('');
+  const usados = [...new Set(dados.map(d => d.c))];
+  $('slegend').innerHTML = Object.keys(COND).filter(k => usados.includes(k)).map(k => `<span><i style="background:${COND[k].cor}"></i>${esc(COND[k].nome)}</span>`).join('');
+
+  $('simnote').textContent = fonte === 'sim' ? 'Os números acima são uma simulação de 24h em Porto Alegre, para ver o painel funcionando antes da estação estar montada.' : '';
+  draw();
+}
+
+const svg = $('chart');
+function draw(){
+  if (!dados.length) return;
+  const W = svg.clientWidth, H = svg.clientHeight, nar = W < 520;
+  const L = nar ? 40 : 54, R = nar ? 44 : 48, T = 10, B = 26, hL = (H - T - B)*0.62, gap = 18, hT = H - T - B - hL - gap;
+  const t0 = +dados[0].t, t1 = +dados[dados.length-1].t, X = t => L + (t - t0)/(t1 - t0 || 1)*(W - L - R);
+  const maxL = Math.max(10000, ...dados.map(d => Math.max(d.clear, (d.lux||0)*cfg.cal)))*1.05;
+  const YL = v => T + hL - v/maxL*hL;
+  const ts = dados.map(d => d.temp).filter(v => v != null), tmin = Math.floor(Math.min(...ts) - 1), tmax = Math.ceil(Math.max(...ts) + 1);
+  const yT0 = T + hL + gap, YT = v => yT0 + hT - (v - tmin)/(tmax - tmin || 1)*hT;
+  let s = '';
+  // grade luz
+  const passo = maxL > 80000 ? 40000 : 20000;
+  for (let v = 0; v <= maxL; v += passo){ s += `<line x1="${L}" x2="${W-R}" y1="${YL(v)}" y2="${YL(v)}" stroke="var(--line)"/><text x="${L-6}" y="${YL(v)+4}" text-anchor="end" font-size="12" fill="var(--mut)">${v ? fmt(v/1000) + 'k' : '0'}</text>`; }
+  s += `<text x="${L}" y="${T+12}" font-size="12" fill="var(--mut)" dx="4">lux</text>`;
+  const ptsL = dados.filter(d => d.lux != null).map(d => `${X(+d.t).toFixed(1)},${YL(d.lux*cfg.cal).toFixed(1)}`);
+  s += `<path d="M${X(t0)},${YL(0)} L${ptsL.join(' L')} L${X(t1)},${YL(0)} Z" fill="var(--sun)" opacity=".85"/>`;
+  s += `<path d="M${dados.map(d => `${X(+d.t).toFixed(1)},${YL(d.clear).toFixed(1)}`).join(' L')}" fill="none" stroke="var(--mut)" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+  // temperatura
+  for (let v = tmin; v <= tmax; v += (tmax - tmin > 10 ? 4 : 2)){ s += `<line x1="${L}" x2="${W-R}" y1="${YT(v)}" y2="${YT(v)}" stroke="var(--line)"/><text x="${L-6}" y="${YT(v)+4}" text-anchor="end" font-size="12" fill="var(--mut)">${v}°</text>`; }
+  s += `<path d="M${dados.filter(d => d.temp != null).map(d => `${X(+d.t).toFixed(1)},${YT(d.temp).toFixed(1)}`).join(' L')}" fill="none" stroke="var(--hot)" stroke-width="2.5" stroke-linejoin="round"/>`;
+  const u = dados[dados.length-1];
+  if (u.temp != null) s += `<circle cx="${X(t1)}" cy="${YT(u.temp)}" r="4" fill="var(--hot)"/><text x="${X(t1)+7}" y="${YT(u.temp)+4}" font-size="12" font-weight="600" fill="var(--hot)">${fmt(u.temp,1)}°</text>`;
+  // eixo de horas
+  const passoH = nar ? 6 : 3, d0 = new Date(t0); d0.setMinutes(0,0,0);
+  for (let t = +d0; t <= t1; t += 3600000){ const h = new Date(t).getHours(); if (t < t0 || h % passoH) continue;
+    s += `<line x1="${X(t)}" x2="${X(t)}" y1="${T}" y2="${H-B}" stroke="var(--line)" stroke-dasharray="2 4"/><text x="${X(t)}" y="${H-8}" text-anchor="middle" font-size="12" fill="var(--mut)">${String(h).padStart(2,'0')}h</text>`; }
+  svg.innerHTML = s;
+}
+const ro = new ResizeObserver(draw); ro.observe(svg);
+
+/* ---------- ajustes ---------- */
+function preencher(){ $('fCh').value = cfg.ch; $('fKey').value = cfg.key; $('fLat').value = cfg.lat; $('fLon').value = cfg.lon; $('fCal').value = cfg.cal; }
+preencher();
+const nume = (v, d) => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? d : n; };
+$('form').addEventListener('submit', e => {
+  e.preventDefault();
+  cfg = {ch:$('fCh').value.trim(), key:$('fKey').value.trim(), lat:nume($('fLat').value, DEF.lat), lon:nume($('fLon').value, DEF.lon), cal:nume($('fCal').value, 1)};
+  try { localStorage.setItem('ceuCfg', JSON.stringify(cfg)); } catch(e) {}
+  carregar();
+});
+$('bSim').addEventListener('click', () => { cfg = {...cfg, ch:''}; preencher(); try { localStorage.setItem('ceuCfg', JSON.stringify(cfg)); } catch(e) {} carregar(); });
+
+carregar();
+setInterval(() => { if (fonte === 'ts' || !cfg.ch) carregar(); }, 120000);
+}
+</script>
+</body>
+</html>
