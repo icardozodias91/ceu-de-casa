@@ -244,10 +244,11 @@ const COND = {
   crepusculo: {nome:'Amanhecer / entardecer', cor:'#e8956a'},
   noite:      {nome:'Noite',             cor:'#1b2a55'}
 };
-const DEF = {ch:'3608423', key:'S08C6PXAOX2HTIB7', lat:-30.01, lon:-51.13, cal:1, kwp:4.88, pr:0.8, ac:4.5, tilt:12, az:7, ch2:'3608460', key2:'QVRF5JRZZSSDJV30'};
+const DEF = {ch:'3608423', key:'S08C6PXAOX2HTIB7', lat:-30.01, lon:-51.13, cal:1, kwp:4.88, pr:0.8, ac:4.5, tilt:15, az:7, ch2:'3608460', key2:'QVRF5JRZZSSDJV30'};
 let cfg = {...DEF};
 try { cfg = {...DEF, ...JSON.parse(localStorage.getItem('ceuCfg') || '{}')}; } catch(e) {}
 if (cfg.lat === -30.03 && cfg.lon === -51.23) { cfg.lat = DEF.lat; cfg.lon = DEF.lon; }
+if (cfg.tilt === 12) cfg.tilt = DEF.tilt; // 12° era o valor provisório; o instalador informou ~15°
 let dados = [], fonte = 'sim', erroFonte = '';
 
 const $ = id => document.getElementById(id);
