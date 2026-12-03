@@ -20,7 +20,11 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-
 h1,h2,.big{font-family:Manrope,Inter,sans-serif}
 .band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
 .wrap{max-width:1240px;margin:0 auto}
-.fig{position:relative;min-height:340px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig{position:relative;min-height:340px}.fig>svg{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:crosshair}
+.tip{position:absolute;z-index:3;pointer-events:none;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;line-height:1.55;box-shadow:0 4px 16px rgba(0,0,0,.2);white-space:nowrap}
+.tip i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.tip b{font-weight:700}.tip .h{display:block;margin-bottom:2px}
+.guia{position:absolute;top:10px;bottom:26px;width:0;border-left:1px dashed var(--mut);pointer-events:none}
 pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
 
 /* céu */
@@ -166,7 +170,8 @@ button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
     <div class="fig"><svg id="chart3" role="img" aria-label="Potência estimada das placas hoje, pela estação e pela previsão"></svg></div>
     <div class="legend">
       <span><i style="background:#27a35a"></i>Pela estação</span>
-      <span id="lgReal" hidden><i style="background:#7a4fd6"></i>Real (ShinePhone)</span>
+      <span id="lgReal" hidden><i style="background:#7a4fd6"></i>Real · média por hora</span>
+      <span id="lgReal5" hidden><i style="background:#7a4fd6;opacity:.35"></i>Real · a cada 5 min</span>
       <span><i style="background:none;border-top:2px dashed var(--blue);height:0"></i>Pela previsão</span>
     </div>
   </div></section>
@@ -413,6 +418,37 @@ function render(){
   draw();
 }
 
+/* ---------- cartão ao passar o mouse / tocar nos gráficos ---------- */
+function ligarHover(el){
+  if (el._lig) return; el._lig = true;
+  const fig = el.parentElement;
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; fig.appendChild(tip);
+  const guia = document.createElement('div'); guia.className = 'guia'; guia.hidden = true; fig.appendChild(guia);
+  const esconder = () => { tip.hidden = true; guia.hidden = true; };
+  const mostrar = ev => {
+    const hv = el._hv; if (!hv) return esconder();
+    const r = el.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    if (x < hv.L || x > hv.W - hv.R) return esconder();
+    const t = hv.t0 + (x - hv.L)/(hv.W - hv.L - hv.R)*(hv.t1 - hv.t0);
+    const linhas = [];
+    for (const s of hv.series){
+      let best = null, bd = Infinity;
+      for (const p of s.pts){ const d = Math.abs(p.t - t); if (d < bd){ bd = d; best = p; } }
+      if (best && bd <= (s.tol || 1800000)) linhas.push(`<div><i style="background:${s.cor};opacity:${s.op || 1}"></i>${esc(s.nome)}: <b>${esc(s.fmt(best.v))}</b></div>`);
+    }
+    if (!linhas.length) return esconder();
+    tip.innerHTML = `<span class="h"><b>${esc(hhmm(new Date(t)))}</b></span>` + linhas.join('');
+    tip.hidden = false; guia.hidden = false; guia.style.left = x + 'px';
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    tip.style.left = Math.max(4, Math.min(x + 14 + tw > r.width ? x - 14 - tw : x + 14, r.width - tw - 4)) + 'px';
+    tip.style.top = Math.max(4, Math.min(y - th/2, r.height - th - 4)) + 'px';
+  };
+  el.addEventListener('pointermove', mostrar);
+  el.addEventListener('pointerdown', mostrar);
+  el.addEventListener('pointerleave', esconder);
+}
+const kw2 = v => fmt(v, 2) + ' kW', grau = v => fmt(v, 1) + '°', luxF = v => fmt(v) + ' lux';
+
 const svg = $('chart');
 function draw(){
   if (!dados.length) return;
@@ -441,6 +477,12 @@ function draw(){
   for (let t = +d0; t <= t1; t += 3600000){ const h = new Date(t).getHours(); if (t < t0 || h % passoH) continue;
     s += `<line x1="${X(t)}" x2="${X(t)}" y1="${T}" y2="${H-B}" stroke="var(--line)" stroke-dasharray="2 4"/><text x="${X(t)}" y="${H-8}" text-anchor="middle" font-size="12" fill="var(--mut)">${String(h).padStart(2,'0')}h</text>`; }
   svg.innerHTML = s;
+  svg._hv = {W, L, R, t0, t1, series:[
+    {nome:'Condição', cor:'var(--blue)', pts:dados.map(d => ({t:+d.t, v:d.c})), fmt:v => COND[v] ? COND[v].nome : '—', tol:600000},
+    {nome:'Luz medida', cor:'var(--sun)', pts:dados.filter(d => d.lux != null).map(d => ({t:+d.t, v:d.lux*cfg.cal})), fmt:luxF, tol:600000},
+    {nome:'Céu limpo', cor:'var(--mut)', pts:dados.map(d => ({t:+d.t, v:d.clear})), fmt:luxF, tol:600000},
+    {nome:'Temperatura', cor:'var(--hot)', pts:dados.filter(d => d.temp != null).map(d => ({t:+d.t, v:d.temp})), fmt:grau, tol:600000}]};
+  ligarHover(svg);
 }
 const ro = new ResizeObserver(draw); ro.observe(svg);
 
@@ -641,7 +683,7 @@ function renderGer(){
     ts.splice(1, 0, {k:'Hoje · real (ShinePhone)', v: ur.e == null ? '—' : kwh(ur.e), un:'kWh', n: ur.p == null ? 'sem potência informada' : `agora ${fmt(ur.p, 2)} kW (atualizado ${hhmm(new Date(ur.t))})`, m: ur.p == null ? null : ur.p/cfg.ac*100});
     if (eEst > 1 && ur.e != null && Date.now() - ur.t < 1800000) ts.push({k:'Fator de perdas sugerido', v:fmt(cfg.pr*ur.e/eEst, 2), un:'', n:`real ÷ estimado pela estação hoje (atual: ${fmt(cfg.pr, 2)})`});
   }
-  $('lgReal').hidden = !real.some(r => r.p != null);
+  $('lgReal').hidden = $('lgReal5').hidden = !real.some(r => r.p != null);
   $('gTiles').innerHTML = ts.map(t => `<div class="tile"><div class="k">${esc(t.k)}</div><div class="big">${esc(t.v)}<small>${esc(t.un)}</small></div><div class="n">${esc(t.n)}</div>${t.m != null ? `<div class="meter"><b style="width:${Math.min(100, t.m)}%;background:#27a35a"></b></div>` : ''}</div>`).join('');
   const mx = Math.max(1, ...dias.map(d => d.e));
   const sem = d => { const s = d.toLocaleDateString('pt-BR', {weekday:'long'}); return s.charAt(0).toUpperCase() + s.slice(1).replace('-feira', ''); };
@@ -663,12 +705,24 @@ function draw3(){
   const ce = curvaEst.filter(c => c.t >= t0 - 3600000);
   if (ce.length > 1) s += `<path d="M${X(ce[0].t)},${Y(0)} L${ce.map(c => `${X(c.t).toFixed(1)},${Y(c.p).toFixed(1)}`).join(' L')} L${X(ce[ce.length-1].t)},${Y(0)} Z" fill="#27a35a" opacity=".8"/>`;
   const rp = real.filter(r => r.p != null && r.t >= t0 - 3600000);
-  if (rp.length > 1) s += `<path d="M${rp.map(r => `${X(r.t).toFixed(1)},${Y(r.p).toFixed(1)}`).join(' L')}" fill="none" stroke="#7a4fd6" stroke-width="2.5" stroke-linejoin="round"/>`;
+  // média de cada hora (mesma base da previsão, que é a média da hora anterior), desenhada no meio da hora
+  const grupos = {};
+  rp.forEach(r => { const k = Math.ceil(r.t/3600000); (grupos[k] = grupos[k] || []).push(r.p); });
+  const rh = Object.keys(grupos).map(k => ({t:k*3600000 - 1800000, p:grupos[k].reduce((a, b) => a + b, 0)/grupos[k].length, n:grupos[k].length})).sort((a, b) => a.t - b.t);
+  if (rp.length > 1) s += `<path d="M${rp.map(r => `${X(r.t).toFixed(1)},${Y(r.p).toFixed(1)}`).join(' L')}" fill="none" stroke="#7a4fd6" stroke-width="1.5" stroke-linejoin="round" opacity=".35"/>`;
+  if (rh.length > 1) s += `<path d="M${rh.map(r => `${X(r.t).toFixed(1)},${Y(r.p).toFixed(1)}`).join(' L')}" fill="none" stroke="#7a4fd6" stroke-width="3" stroke-linejoin="round"/>`;
+  s += rh.map(r => `<circle cx="${X(r.t).toFixed(1)}" cy="${Y(r.p).toFixed(1)}" r="3.5" fill="#7a4fd6"/>`).join('');
   if (curvaPrev.length) s += `<path d="M${curvaPrev.map(c => `${X(c.t).toFixed(1)},${Y(c.p).toFixed(1)}`).join(' L')}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-dasharray="6 4"/>`;
   const ag = Date.now(); if (ag > t0 && ag < t1) s += `<line x1="${X(ag)}" x2="${X(ag)}" y1="${T}" y2="${Ht-B}" stroke="var(--mut)" stroke-width="1"/><text x="${X(ag)+4}" y="${Ht-B-6}" font-size="12" fill="var(--mut)">agora</text>`;
   s += '</g>';
   for (let h = 6; h <= 20; h += nar ? 4 : 2){ const t = t0 + (h - 5)*3600000; s += `<text x="${X(t)}" y="${Ht-8}" text-anchor="middle" font-size="12" fill="var(--mut)">${String(h).padStart(2, '0')}h</text>`; }
   svg3.innerHTML = s;
+  svg3._hv = {W, L, R, t0, t1, series:[
+    {nome:'Real (média da hora)', cor:'#7a4fd6', pts:rh.map(r => ({t:r.t, v:r.p})), fmt:kw2},
+    {nome:'Real (5 min)', cor:'#7a4fd6', op:.35, pts:rp.map(r => ({t:r.t, v:r.p})), fmt:kw2, tol:450000},
+    {nome:'Pela estação', cor:'#27a35a', pts:ce.map(c => ({t:c.t, v:c.p})), fmt:kw2, tol:600000},
+    {nome:'Pela previsão', cor:'var(--blue)', pts:curvaPrev.map(c => ({t:c.t, v:c.p})), fmt:kw2}]};
+  ligarHover(svg3);
 }
 const ro3 = new ResizeObserver(draw3); ro3.observe(svg3);
 
@@ -699,6 +753,12 @@ function draw2(){
   for (let t = +d0; t <= t1; t += 3600000){ const h = new Date(t).getHours(); if (t < t0 || h % passoH) continue;
     s += `<text x="${X(t)}" y="${Ht-8}" text-anchor="middle" font-size="12" fill="var(--mut)">${String(h).padStart(2, '0')}h</text>`; }
   svg2.innerHTML = s;
+  svg2._hv = {W, L, R, t0, t1, series:[
+    {nome:'Luz medida', cor:'var(--sun)', pts:dl.map(d => ({t:+d.t, v:d.lux*cfg.cal})), fmt:luxF, tol:600000},
+    {nome:'Luz prevista', cor:'var(--blue)', pts:hs.map(h => ({t:+h.t - 1800000, v:h.sw*LUX_POR_W})), fmt:luxF},
+    {nome:'Temp. medida', cor:'var(--hot)', pts:dt.map(d => ({t:+d.t, v:d.temp})), fmt:grau, tol:600000},
+    {nome:'Temp. prevista', cor:'var(--blue)', pts:hs.map(h => ({t:+h.t, v:h.temp})), fmt:grau}]};
+  ligarHover(svg2);
 }
 const ro2 = new ResizeObserver(draw2); ro2.observe(svg2);
 
