@@ -440,12 +440,19 @@ function ligarHover(el){
     tip.innerHTML = `<span class="h"><b>${esc(hhmm(new Date(t)))}</b></span>` + linhas.join('');
     tip.hidden = false; guia.hidden = false; guia.style.left = x + 'px';
     const tw = tip.offsetWidth, th = tip.offsetHeight;
-    tip.style.left = Math.max(4, Math.min(x + 14 + tw > r.width ? x - 14 - tw : x + 14, r.width - tw - 4)) + 'px';
-    tip.style.top = Math.max(4, Math.min(y - th/2, r.height - th - 4)) + 'px';
+    if (ev.pointerType === 'mouse'){
+      tip.style.left = Math.max(4, Math.min(x + 14 + tw > r.width ? x - 14 - tw : x + 14, r.width - tw - 4)) + 'px';
+      tip.style.top = Math.max(4, Math.min(y - th/2, r.height - th - 4)) + 'px';
+    } else {
+      // toque: cartão no canto de cima oposto ao dedo, para não ficar escondido
+      tip.style.left = (x < r.width/2 ? r.width - hv.R - tw - 4 : hv.L + 4) + 'px';
+      tip.style.top = '4px';
+    }
   };
   el.addEventListener('pointermove', mostrar);
   el.addEventListener('pointerdown', mostrar);
-  el.addEventListener('pointerleave', esconder);
+  el.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') esconder(); });
+  document.addEventListener('pointerdown', ev => { if (!fig.contains(ev.target)) esconder(); });
 }
 const kw2 = v => fmt(v, 2) + ' kW', grau = v => fmt(v, 1) + '°', luxF = v => fmt(v) + ' lux';
 
