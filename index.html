@@ -173,7 +173,7 @@ button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
     <h2>Próximos dias</h2>
     <p class="lead">Energia prevista por dia, em kWh.</p>
     <div id="gDias"></div>
-    <p class="note" style="margin-top:16px">Como é calculado: potência = kWp instalados × irradiância ÷ 1.000 W/m² × fator de perdas × correção de temperatura (as placas rendem menos quando esquentam, cerca de 0,4% por °C acima de 25 °C), com corte no limite dos microinversores. A irradiância usada é a horizontal: a inclinação e a orientação do telhado não entram. Para calibrar, compare o total de alguns dias com o ShinePhone e ajuste o fator de perdas em "Conectar à estação".</p>
+    <p class="note" style="margin-top:16px">Como é calculado: potência = kWp instalados × irradiância ÷ 1.000 W/m² × fator de perdas × correção de temperatura (as placas rendem menos quando esquentam, cerca de 0,4% por °C acima de 25 °C), com corte no limite dos microinversores. A irradiância é calculada no plano das placas (inclinação e orientação, editáveis em "Conectar à estação"); a luz medida pela estação, que é horizontal, é convertida para esse plano pela razão prevista em cada hora. Para calibrar, compare o total de alguns dias com o ShinePhone e ajuste o fator de perdas em "Conectar à estação".</p>
   </div></section>
  </div>
 
@@ -215,6 +215,8 @@ button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
         <label>Potência instalada (kWp)<input id="fKwp" inputmode="decimal"></label>
         <label>Fator de perdas das placas (0 a 1)<input id="fPr" inputmode="decimal"></label>
         <label>Limite dos microinversores (kW)<input id="fAc" inputmode="decimal"></label>
+        <label>Inclinação das placas (°)<input id="fTilt" inputmode="decimal"></label>
+        <label>Orientação das placas (° a partir do norte, leste +)<input id="fAz" inputmode="decimal"></label>
         <div class="btns"><button class="pri" type="submit">Salvar e carregar</button><button type="button" id="bSim">Usar dados simulados</button></div>
       </form>
       <p class="note">O fator de calibração compensa a cúpula difusora: num dia de céu totalmente limpo ao meio-dia, ajuste até o "% do céu limpo" ficar perto de 90–100%. As chaves ficam só neste navegador.</p>
@@ -234,7 +236,7 @@ const COND = {
   crepusculo: {nome:'Amanhecer / entardecer', cor:'#e8956a'},
   noite:      {nome:'Noite',             cor:'#1b2a55'}
 };
-const DEF = {ch:'3608423', key:'S08C6PXAOX2HTIB7', lat:-30.01, lon:-51.13, cal:1, kwp:4.88, pr:0.8, ac:4.5, ch2:'3608460', key2:'QVRF5JRZZSSDJV30'};
+const DEF = {ch:'3608423', key:'S08C6PXAOX2HTIB7', lat:-30.01, lon:-51.13, cal:1, kwp:4.88, pr:0.8, ac:4.5, tilt:12, az:7, ch2:'3608460', key2:'QVRF5JRZZSSDJV30'};
 let cfg = {...DEF};
 try { cfg = {...DEF, ...JSON.parse(localStorage.getItem('ceuCfg') || '{}')}; } catch(e) {}
 if (cfg.lat === -30.03 && cfg.lon === -51.23) { cfg.lat = DEF.lat; cfg.lon = DEF.lon; }
@@ -440,12 +442,12 @@ function draw(){
 const ro = new ResizeObserver(draw); ro.observe(svg);
 
 /* ---------- ajustes ---------- */
-function preencher(){ $('fCh').value = cfg.ch; $('fKey').value = cfg.key; $('fLat').value = cfg.lat; $('fLon').value = cfg.lon; $('fCal').value = cfg.cal; $('fKwp').value = cfg.kwp; $('fPr').value = cfg.pr; $('fAc').value = cfg.ac; }
+function preencher(){ $('fCh').value = cfg.ch; $('fKey').value = cfg.key; $('fLat').value = cfg.lat; $('fLon').value = cfg.lon; $('fCal').value = cfg.cal; $('fKwp').value = cfg.kwp; $('fPr').value = cfg.pr; $('fAc').value = cfg.ac; $('fTilt').value = cfg.tilt; $('fAz').value = cfg.az; }
 preencher();
 const nume = (v, d) => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? d : n; };
 $('form').addEventListener('submit', e => {
   e.preventDefault();
-  cfg = {ch:$('fCh').value.trim(), key:$('fKey').value.trim(), lat:nume($('fLat').value, DEF.lat), lon:nume($('fLon').value, DEF.lon), cal:nume($('fCal').value, 1), kwp:nume($('fKwp').value, DEF.kwp), pr:Math.min(1, Math.max(0.3, nume($('fPr').value, DEF.pr))), ac:nume($('fAc').value, DEF.ac)};
+  cfg = {ch:$('fCh').value.trim(), key:$('fKey').value.trim(), lat:nume($('fLat').value, DEF.lat), lon:nume($('fLon').value, DEF.lon), cal:nume($('fCal').value, 1), kwp:nume($('fKwp').value, DEF.kwp), pr:Math.min(1, Math.max(0.3, nume($('fPr').value, DEF.pr))), ac:nume($('fAc').value, DEF.ac), tilt:nume($('fTilt').value, DEF.tilt), az:nume($('fAz').value, DEF.az)};
   try { localStorage.setItem('ceuCfg', JSON.stringify(cfg)); } catch(e) {}
   carregar().then(carregarPrev);
 });
@@ -479,12 +481,13 @@ function icone(c, dia = true){
 
 async function buscarPrev(){
   const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + cfg.lat + '&longitude=' + cfg.lon +
-    '&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,weather_code,shortwave_radiation,is_day' +
+    '&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,weather_code,shortwave_radiation,global_tilted_irradiance,is_day' +
+    '&tilt=' + cfg.tilt + '&azimuth=' + (((cfg.az - 180) % 360 + 540) % 360 - 180) +
     '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,shortwave_radiation_sum' +
     '&timezone=America%2FSao_Paulo&past_days=1&forecast_days=4';
   const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status);
   const j = await r.json(), h = j.hourly, d = j.daily;
-  H = h.time.map((t, i) => ({t:new Date(t), temp:h.temperature_2m[i], umid:h.relative_humidity_2m[i], pp:h.precipitation_probability[i], mm:h.precipitation[i], code:h.weather_code[i], sw:h.shortwave_radiation[i], dia:!!h.is_day[i]}));
+  H = h.time.map((t, i) => ({t:new Date(t), temp:h.temperature_2m[i], umid:h.relative_humidity_2m[i], pp:h.precipitation_probability[i], mm:h.precipitation[i], code:h.weather_code[i], sw:h.shortwave_radiation[i], gti:h.global_tilted_irradiance ? h.global_tilted_irradiance[i] : null, dia:!!h.is_day[i]}));
   D = d.time.map((t, i) => ({t:new Date(t + 'T12:00'), code:d.weather_code[i], max:d.temperature_2m_max[i], min:d.temperature_2m_min[i], mm:d.precipitation_sum[i], pp:d.precipitation_probability_max[i], sol:d.shortwave_radiation_sum[i] == null ? null : d.shortwave_radiation_sum[i]/3.6}));
 }
 function simularPrev(){
@@ -499,7 +502,7 @@ function simularPrev(){
     const temp = tempM != null ? tempM + 0.9 + (rnd() - 0.5) : 24 + [0, 1, -1, -3, 2][dd] + 5*Math.sin((hr - 9.5)/24*2*Math.PI);
     const sw = el > 0 ? luxLimpo(el)/LUX_POR_W*(1 - 0.7*nuv)*(0.9 + rnd()*0.2) : 0;
     const code = chove ? 63 : nuv > 0.75 ? 3 : nuv > 0.45 ? 2 : nuv > 0.25 ? 1 : 0;
-    H.push({t, temp, umid:Math.min(97, 90 - 2*(temp - 18)), pp: chove ? 80 : Math.round(nuv*30), mm: chove ? 1.5 + rnd()*2 : 0, code, sw, dia: el > -1});
+    H.push({t, temp, umid:Math.min(97, 90 - 2*(temp - 18)), pp: chove ? 80 : Math.round(nuv*30), mm: chove ? 1.5 + rnd()*2 : 0, code, sw, gti: sw*1.03, dia: el > -1});
   }
   D = [0, 1, 2, 3, 4].map(dd => {
     const hs = H.slice(dd*24, dd*24 + 24), ts = hs.map(h => h.temp), mm = hs.reduce((a, b) => a + b.mm, 0);
@@ -572,6 +575,11 @@ function potencia(G, Ta){ // kW
 }
 const kwh = v => fmt(v, v < 10 ? 1 : 0);
 let curvaEst = [], curvaPrev = [], real = [];
+const gPlaca = h => h.gti != null ? h.gti : h.sw; // irradiância no plano das placas (Open-Meteo)
+function fatorPlano(t){ // converte a luz horizontal medida para o plano das placas, pela razão prevista naquela hora
+  const h = H.find(x => +x.t >= t && +x.t - t < 3600000);
+  return h && h.sw > 50 && h.gti != null ? Math.min(1.6, Math.max(0.5, h.gti/h.sw)) : 1;
+}
 async function carregarReal(){
   if (!cfg.ch2) { real = []; return; }
   try {
@@ -586,19 +594,19 @@ function renderGer(){
   const fim = +ini + 864e5;
   // pela estação: integra as leituras de hoje (não cruza buracos > 20min)
   const hojeD = dados.filter(d => d.t >= ini && d.lux != null);
-  curvaEst = hojeD.map(d => ({t:+d.t, p:potencia(d.lux*cfg.cal/LUX_POR_W, d.temp)}));
+  curvaEst = hojeD.map(d => ({t:+d.t, p:potencia(d.lux*cfg.cal/LUX_POR_W*fatorPlano(+d.t), d.temp)}));
   let eEst = 0;
   for (let i = 1; i < curvaEst.length; i++){ const dt = (curvaEst[i].t - curvaEst[i-1].t)/3600000; if (dt <= 1/3) eEst += (curvaEst[i].p + curvaEst[i-1].p)/2*dt; }
   // pela previsão: cada hora do Open-Meteo é a média da hora anterior
-  curvaPrev = H.filter(h => +h.t > +ini && +h.t <= fim).map(h => ({t:+h.t - 1800000, p:potencia(h.sw, h.temp), fimH:+h.t}));
+  curvaPrev = H.filter(h => +h.t > +ini && +h.t <= fim).map(h => ({t:+h.t - 1800000, p:potencia(gPlaca(h), h.temp), fimH:+h.t}));
   const ePrevDia = curvaPrev.reduce((a, c) => a + c.p, 0);
   const ePrevAte = curvaPrev.filter(c => c.fimH <= +agora).reduce((a, c) => a + c.p, 0)
     + (() => { const c = curvaPrev.find(c => c.fimH > +agora && c.fimH - 3600000 < +agora); return c ? c.p*((+agora - (c.fimH - 3600000))/3600000) : 0; })();
   const pAgora = curvaEst.length && agora - curvaEst[curvaEst.length-1].t < 1200000 ? curvaEst[curvaEst.length-1].p : null;
-  const dias = [0, 1, 2, 3].map(k => { const a = +ini + k*864e5; return {t:new Date(a + 432e5), e:H.filter(h => +h.t > a && +h.t <= a + 864e5).reduce((s, h) => s + potencia(h.sw, h.temp), 0)}; });
+  const dias = [0, 1, 2, 3].map(k => { const a = +ini + k*864e5; return {t:new Date(a + 432e5), e:H.filter(h => +h.t > a && +h.t <= a + 864e5).reduce((s, h) => s + potencia(gPlaca(h), h.temp), 0)}; });
   const tres = dias.slice(1).reduce((a, d) => a + d.e, 0);
   const ur = real.length ? real[real.length-1] : null;
-  $('gerLead').textContent = `Sistema de ${fmt(cfg.kwp, 2)} kWp em placas, limitado a ${fmt(cfg.ac, 1)} kW pelos microinversores, fator de perdas ${fmt(cfg.pr, 2)}. São estimativas físicas a partir da luz; o valor real está no ShinePhone.`;
+  $('gerLead').textContent = `Sistema de ${fmt(cfg.kwp, 2)} kWp em placas, limitado a ${fmt(cfg.ac, 1)} kW pelos microinversores, inclinação ${fmt(cfg.tilt)}° voltada a ${fmt(cfg.az)}° do norte, fator de perdas ${fmt(cfg.pr, 2)}. São estimativas físicas a partir da luz; o valor real está no ShinePhone.`;
   const ts = [
     {k:'Potência agora', v: pAgora == null ? '—' : fmt(pAgora, 2), un:'kW', n: pAgora == null ? 'sem leitura recente da estação' : `${fmt(pAgora/cfg.ac*100)}% da capacidade dos microinversores`, m: pAgora == null ? null : pAgora/cfg.ac*100},
     {k:'Hoje até agora · estação', v: kwh(eEst), un:'kWh', n: ePrevAte > 0.05 ? `previsão para este horário: ${kwh(ePrevAte)} kWh` : 'pelas leituras de luz de hoje'},
