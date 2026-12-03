@@ -76,6 +76,8 @@ input:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid
 .btns{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
 button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
 button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:20;width:max-content;max-width:min(92vw,520px);padding:12px 16px;border-radius:12px;font-size:15px;line-height:1.4;box-shadow:0 6px 24px rgba(0,0,0,.25);background:var(--ink);color:var(--bg)}
+.toast.ok{background:#1f7a45;color:#fff}.toast.erro{background:#b4411c;color:#fff}
 .note{font-size:13px;color:var(--mut)}
 
 /* abas */
@@ -222,6 +224,7 @@ button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
       <p class="note">O fator de calibração compensa a cúpula difusora: num dia de céu totalmente limpo ao meio-dia, ajuste até o "% do céu limpo" ficar perto de 90–100%. As chaves ficam só neste navegador.</p>
     </details>
     <p class="note" id="simnote" style="margin-top:14px"></p>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   </div></section>
 </main>
 
@@ -445,13 +448,33 @@ const ro = new ResizeObserver(draw); ro.observe(svg);
 function preencher(){ $('fCh').value = cfg.ch; $('fKey').value = cfg.key; $('fLat').value = cfg.lat; $('fLon').value = cfg.lon; $('fCal').value = cfg.cal; $('fKwp').value = cfg.kwp; $('fPr').value = cfg.pr; $('fAc').value = cfg.ac; $('fTilt').value = cfg.tilt; $('fAz').value = cfg.az; }
 preencher();
 const nume = (v, d) => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? d : n; };
+function aviso(msg, tipo){
+  const el = $('toast'); el.textContent = msg; el.className = 'toast ' + tipo; el.hidden = false;
+  clearTimeout(aviso.t); if (tipo !== 'info') aviso.t = setTimeout(() => { el.hidden = true; }, 7000);
+}
+function salvarCfg(){
+  try { localStorage.setItem('ceuCfg', JSON.stringify(cfg)); return localStorage.getItem('ceuCfg') === JSON.stringify(cfg); }
+  catch(e) { return false; }
+}
+async function aplicarCfg(){
+  const ok = salvarCfg();
+  $('cfg').open = false;
+  aviso('Salvando e carregando…', 'info');
+  try { await carregar(); await carregarPrev(); } catch(e) {}
+  const partes = [ok ? 'Configurações salvas neste navegador.' : 'Não consegui salvar neste navegador: os ajustes valem só até fechar a página.'];
+  let falhou = !ok;
+  if (cfg.ch){
+    if (fonte !== 'ts'){ partes.push('Não consegui ler o canal da estação; mostrando dados simulados.'); falhou = true; }
+    else partes.push(dados.length ? `Estação conectada (canal ${cfg.ch}).` : `Canal ${cfg.ch} conectado, mas ainda sem leituras nas últimas 24h.`);
+  } else partes.push('Usando dados simulados da estação.');
+  aviso(partes.join(' '), falhou ? 'erro' : 'ok');
+}
 $('form').addEventListener('submit', e => {
   e.preventDefault();
-  cfg = {ch:$('fCh').value.trim(), key:$('fKey').value.trim(), lat:nume($('fLat').value, DEF.lat), lon:nume($('fLon').value, DEF.lon), cal:nume($('fCal').value, 1), kwp:nume($('fKwp').value, DEF.kwp), pr:Math.min(1, Math.max(0.3, nume($('fPr').value, DEF.pr))), ac:nume($('fAc').value, DEF.ac), tilt:nume($('fTilt').value, DEF.tilt), az:nume($('fAz').value, DEF.az)};
-  try { localStorage.setItem('ceuCfg', JSON.stringify(cfg)); } catch(e) {}
-  carregar().then(carregarPrev);
+  cfg = {...cfg, ch:$('fCh').value.trim(), key:$('fKey').value.trim(), lat:nume($('fLat').value, DEF.lat), lon:nume($('fLon').value, DEF.lon), cal:nume($('fCal').value, 1), kwp:nume($('fKwp').value, DEF.kwp), pr:Math.min(1, Math.max(0.3, nume($('fPr').value, DEF.pr))), ac:nume($('fAc').value, DEF.ac), tilt:nume($('fTilt').value, DEF.tilt), az:nume($('fAz').value, DEF.az)};
+  aplicarCfg();
 });
-$('bSim').addEventListener('click', () => { cfg = {...cfg, ch:''}; preencher(); try { localStorage.setItem('ceuCfg', JSON.stringify(cfg)); } catch(e) {} carregar(); });
+$('bSim').addEventListener('click', () => { cfg = {...cfg, ch:''}; preencher(); aplicarCfg(); });
 
 /* ---------- previsão (Open-Meteo) ---------- */
 let H = [], D = [], prevFonte = '';
