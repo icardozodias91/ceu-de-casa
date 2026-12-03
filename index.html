@@ -606,10 +606,10 @@ function fatorPlano(t){ // converte a luz horizontal medida para o plano das pla
 async function carregarReal(){
   if (!cfg.ch2) { real = []; return; }
   try {
-    const u = `https://api.thingspeak.com/channels/${encodeURIComponent(cfg.ch2)}/feeds.json?results=200${cfg.key2 ? '&api_key=' + encodeURIComponent(cfg.key2) : ''}`;
+    const u = `https://api.thingspeak.com/channels/${encodeURIComponent(cfg.ch2)}/feeds.json?results=600${cfg.key2 ? '&api_key=' + encodeURIComponent(cfg.key2) : ''}`;
     const j = await (await fetch(u)).json(), ini = new Date(); ini.setHours(0, 0, 0, 0);
     const n = v => (v == null || v === '' ? null : parseFloat(v));
-    real = (j.feeds || []).map(f => ({t:+new Date(f.created_at), p:n(f.field1) == null ? null : n(f.field1)/1000, e:n(f.field2)})).filter(r => r.t >= +ini);
+    real = (j.feeds || []).map(f => ({t:+new Date(f.created_at), p:n(f.field1) == null ? null : n(f.field1)/1000, e:n(f.field2)})).filter(r => r.t >= +ini).sort((a, b) => a.t - b.t);
   } catch(e) { real = []; }
 }
 function renderGer(){
@@ -628,7 +628,8 @@ function renderGer(){
   const pAgora = curvaEst.length && agora - curvaEst[curvaEst.length-1].t < 1200000 ? curvaEst[curvaEst.length-1].p : null;
   const dias = [0, 1, 2, 3].map(k => { const a = +ini + k*864e5; return {t:new Date(a + 432e5), e:H.filter(h => +h.t > a && +h.t <= a + 864e5).reduce((s, h) => s + potencia(gPlaca(h), h.temp), 0)}; });
   const tres = dias.slice(1).reduce((a, d) => a + d.e, 0);
-  const ur = real.length ? real[real.length-1] : null;
+  const ue = [...real].reverse().find(r => r.e != null), up = [...real].reverse().find(r => r.p != null);
+  const ur = ue || up ? {e: ue ? ue.e : null, p: up && Date.now() - up.t < 1800000 ? up.p : null, t: Math.max(ue ? ue.t : 0, up ? up.t : 0)} : null;
   $('gerLead').textContent = `Sistema de ${fmt(cfg.kwp, 2)} kWp em placas, limitado a ${fmt(cfg.ac, 1)} kW pelos microinversores, inclinação ${fmt(cfg.tilt)}° voltada a ${fmt(cfg.az)}° do norte, fator de perdas ${fmt(cfg.pr, 2)}. São estimativas físicas a partir da luz; o valor real está no ShinePhone.`;
   const ts = [
     {k:'Potência agora', v: pAgora == null ? '—' : fmt(pAgora, 2), un:'kW', n: pAgora == null ? 'sem leitura recente da estação' : `${fmt(pAgora/cfg.ac*100)}% da capacidade dos microinversores`, m: pAgora == null ? null : pAgora/cfg.ac*100},
