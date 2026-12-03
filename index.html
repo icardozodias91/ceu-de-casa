@@ -163,6 +163,7 @@ button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
     <div class="fig"><svg id="chart3" role="img" aria-label="Potência estimada das placas hoje, pela estação e pela previsão"></svg></div>
     <div class="legend">
       <span><i style="background:#27a35a"></i>Pela estação</span>
+      <span id="lgReal" hidden><i style="background:#7a4fd6"></i>Real (ShinePhone)</span>
       <span><i style="background:none;border-top:2px dashed var(--blue);height:0"></i>Pela previsão</span>
     </div>
   </div></section>
@@ -232,7 +233,7 @@ const COND = {
   crepusculo: {nome:'Amanhecer / entardecer', cor:'#e8956a'},
   noite:      {nome:'Noite',             cor:'#1b2a55'}
 };
-const DEF = {ch:'3608423', key:'S08C6PXAOX2HTIB7', lat:-30.01, lon:-51.13, cal:1, kwp:4.88, pr:0.8, ac:4.5};
+const DEF = {ch:'3608423', key:'S08C6PXAOX2HTIB7', lat:-30.01, lon:-51.13, cal:1, kwp:4.88, pr:0.8, ac:4.5, ch2:'3608460', key2:'QVRF5JRZZSSDJV30'};
 let cfg = {...DEF};
 try { cfg = {...DEF, ...JSON.parse(localStorage.getItem('ceuCfg') || '{}')}; } catch(e) {}
 if (cfg.lat === -30.03 && cfg.lon === -51.23) { cfg.lat = DEF.lat; cfg.lon = DEF.lon; }
@@ -505,6 +506,7 @@ function simularPrev(){
   });
 }
 async function carregarPrev(){
+  await carregarReal();
   try { await buscarPrev(); prevFonte = 'om'; }
   catch(e){ simularPrev(); prevFonte = 'sim'; }
   renderPrev();
@@ -568,7 +570,16 @@ function potencia(G, Ta){ // kW
   return Math.min(cfg.ac, cfg.kwp * G/1000 * cfg.pr * Math.max(0.7, 1 - 0.004*(Tc - 25))); // corte nos microinversores
 }
 const kwh = v => fmt(v, v < 10 ? 1 : 0);
-let curvaEst = [], curvaPrev = [];
+let curvaEst = [], curvaPrev = [], real = [];
+async function carregarReal(){
+  if (!cfg.ch2) { real = []; return; }
+  try {
+    const u = `https://api.thingspeak.com/channels/${encodeURIComponent(cfg.ch2)}/feeds.json?results=200${cfg.key2 ? '&api_key=' + encodeURIComponent(cfg.key2) : ''}`;
+    const j = await (await fetch(u)).json(), ini = new Date(); ini.setHours(0, 0, 0, 0);
+    const n = v => (v == null || v === '' ? null : parseFloat(v));
+    real = (j.feeds || []).map(f => ({t:+new Date(f.created_at), p:n(f.field1) == null ? null : n(f.field1)/1000, e:n(f.field2)})).filter(r => r.t >= +ini);
+  } catch(e) { real = []; }
+}
 function renderGer(){
   const agora = new Date(), ini = new Date(agora); ini.setHours(0, 0, 0, 0);
   const fim = +ini + 864e5;
@@ -585,6 +596,7 @@ function renderGer(){
   const pAgora = curvaEst.length && agora - curvaEst[curvaEst.length-1].t < 1200000 ? curvaEst[curvaEst.length-1].p : null;
   const dias = [0, 1, 2, 3].map(k => { const a = +ini + k*864e5; return {t:new Date(a + 432e5), e:H.filter(h => +h.t > a && +h.t <= a + 864e5).reduce((s, h) => s + potencia(h.sw, h.temp), 0)}; });
   const tres = dias.slice(1).reduce((a, d) => a + d.e, 0);
+  const ur = real.length ? real[real.length-1] : null;
   $('gerLead').textContent = `Sistema de ${fmt(cfg.kwp, 2)} kWp em placas, limitado a ${fmt(cfg.ac, 1)} kW pelos microinversores, fator de perdas ${fmt(cfg.pr, 2)}. São estimativas físicas a partir da luz; o valor real está no ShinePhone.`;
   const ts = [
     {k:'Potência agora', v: pAgora == null ? '—' : fmt(pAgora, 2), un:'kW', n: pAgora == null ? 'sem leitura recente da estação' : `${fmt(pAgora/cfg.ac*100)}% da capacidade dos microinversores`, m: pAgora == null ? null : pAgora/cfg.ac*100},
@@ -592,6 +604,11 @@ function renderGer(){
     {k:'Hoje · previsão', v: kwh(ePrevDia), un:'kWh', n:'dia inteiro, pela previsão'},
     {k:'Próximos 3 dias', v: kwh(tres), un:'kWh', n:`média de ${kwh(tres/3)} kWh por dia`}
   ];
+  if (ur){
+    ts.splice(1, 0, {k:'Hoje · real (ShinePhone)', v: ur.e == null ? '—' : kwh(ur.e), un:'kWh', n: ur.p == null ? 'sem potência informada' : `agora ${fmt(ur.p, 2)} kW (atualizado ${hhmm(new Date(ur.t))})`, m: ur.p == null ? null : ur.p/cfg.ac*100});
+    if (eEst > 1 && ur.e != null && Date.now() - ur.t < 1800000) ts.push({k:'Fator de perdas sugerido', v:fmt(cfg.pr*ur.e/eEst, 2), un:'', n:`real ÷ estimado pela estação hoje (atual: ${fmt(cfg.pr, 2)})`});
+  }
+  $('lgReal').hidden = !real.some(r => r.p != null);
   $('gTiles').innerHTML = ts.map(t => `<div class="tile"><div class="k">${esc(t.k)}</div><div class="big">${esc(t.v)}<small>${esc(t.un)}</small></div><div class="n">${esc(t.n)}</div>${t.m != null ? `<div class="meter"><b style="width:${Math.min(100, t.m)}%;background:#27a35a"></b></div>` : ''}</div>`).join('');
   const mx = Math.max(1, ...dias.map(d => d.e));
   const sem = d => { const s = d.toLocaleDateString('pt-BR', {weekday:'long'}); return s.charAt(0).toUpperCase() + s.slice(1).replace('-feira', ''); };
@@ -605,13 +622,15 @@ function draw3(){
   const L = nar ? 40 : 54, R = nar ? 14 : 24, T = 10, B = 26;
   const ini = new Date(); ini.setHours(5, 0, 0, 0); const t0 = +ini, t1 = t0 + 15*3600000;
   const X = t => L + (t - t0)/(t1 - t0)*(W - L - R);
-  const mx = Math.max(cfg.kwp*0.6, ...curvaEst.map(c => c.p), ...curvaPrev.map(c => c.p))*1.08, Y = v => T + (Ht - T - B)*(1 - v/mx);
+  const mx = Math.max(cfg.kwp*0.6, ...curvaEst.map(c => c.p), ...curvaPrev.map(c => c.p), ...real.map(r => r.p || 0))*1.08, Y = v => T + (Ht - T - B)*(1 - v/mx);
   let s = `<clipPath id="cp3"><rect x="${L}" y="0" width="${W - L - R}" height="${Ht}"/></clipPath>`;
   const passo = mx > 3 ? 1 : 0.5;
   for (let v = 0; v <= mx; v += passo) s += `<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="var(--mut)">${fmt(v, passo < 1 ? 1 : 0)}</text>`;
   s += `<text x="${L+4}" y="${T+12}" font-size="12" fill="var(--mut)">kW</text><g clip-path="url(#cp3)">`;
   const ce = curvaEst.filter(c => c.t >= t0 - 3600000);
   if (ce.length > 1) s += `<path d="M${X(ce[0].t)},${Y(0)} L${ce.map(c => `${X(c.t).toFixed(1)},${Y(c.p).toFixed(1)}`).join(' L')} L${X(ce[ce.length-1].t)},${Y(0)} Z" fill="#27a35a" opacity=".8"/>`;
+  const rp = real.filter(r => r.p != null && r.t >= t0 - 3600000);
+  if (rp.length > 1) s += `<path d="M${rp.map(r => `${X(r.t).toFixed(1)},${Y(r.p).toFixed(1)}`).join(' L')}" fill="none" stroke="#7a4fd6" stroke-width="2.5" stroke-linejoin="round"/>`;
   if (curvaPrev.length) s += `<path d="M${curvaPrev.map(c => `${X(c.t).toFixed(1)},${Y(c.p).toFixed(1)}`).join(' L')}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-dasharray="6 4"/>`;
   const ag = Date.now(); if (ag > t0 && ag < t1) s += `<line x1="${X(ag)}" x2="${X(ag)}" y1="${T}" y2="${Ht-B}" stroke="var(--mut)" stroke-width="1"/><text x="${X(ag)+4}" y="${Ht-B-6}" font-size="12" fill="var(--mut)">agora</text>`;
   s += '</g>';
@@ -661,7 +680,7 @@ function rota(){
 window.addEventListener('hashchange', rota); rota();
 
 carregar().then(carregarPrev);
-setInterval(() => { if (fonte === 'ts' || !cfg.ch) carregar().then(renderPrev); }, 120000);
+setInterval(() => { if (fonte === 'ts' || !cfg.ch) carregar().then(carregarReal).then(renderPrev); }, 120000);
 setInterval(carregarPrev, 1800000);
 }
 </script>
