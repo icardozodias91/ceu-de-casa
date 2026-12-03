@@ -96,6 +96,9 @@ button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
 .hr{flex:none;width:64px;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 4px;font-size:14px}
 .hr .ic{width:36px;height:36px;display:block;margin:2px auto}
 #cmp .big{white-space:normal}
+.gbar{display:grid;grid-template-columns:5.5em minmax(0,1fr) 5em;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.gbar .bar{height:22px;border-radius:5px;background:var(--line);overflow:hidden}.gbar .bar b{display:block;height:100%;background:#27a35a;border-radius:5px}
+.gbar .v{text-align:right;font-weight:700;white-space:nowrap}
 .hr .tp{font-weight:700;font-size:16px}.hr .pp{color:var(--blue);font-size:13px;min-height:18px}
 </style>
 </head>
@@ -113,6 +116,7 @@ button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
 <nav class="tabs" aria-label="Seções"><div class="wrap">
   <a href="#agora" id="tAgora" aria-current="page">Agora</a>
   <a href="#previsao" id="tPrev">Previsão</a>
+  <a href="#geracao" id="tGer">Geração</a>
 </div></nav>
 
 <main>
@@ -143,6 +147,31 @@ button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
     <div class="strip" id="strip"></div>
     <div class="hours" id="hours"></div>
     <div class="legend" id="slegend"></div>
+  </div></section>
+ </div>
+
+ <div id="v-geracao" hidden>
+  <section class="band"><div class="wrap">
+    <h2>Geração estimada das placas</h2>
+    <p class="lead" id="gerLead"></p>
+    <div class="tiles" id="gTiles" style="margin-top:0"></div>
+  </div></section>
+
+  <section class="band" style="padding-top:0"><div class="wrap">
+    <h2>Potência hoje</h2>
+    <p class="lead">Estimativa a partir da luz medida pela estação, comparada com a da previsão hora a hora.</p>
+    <div class="fig"><svg id="chart3" role="img" aria-label="Potência estimada das placas hoje, pela estação e pela previsão"></svg></div>
+    <div class="legend">
+      <span><i style="background:#27a35a"></i>Pela estação</span>
+      <span><i style="background:none;border-top:2px dashed var(--blue);height:0"></i>Pela previsão</span>
+    </div>
+  </div></section>
+
+  <section class="band" style="padding-top:0"><div class="wrap">
+    <h2>Próximos dias</h2>
+    <p class="lead">Energia prevista por dia, em kWh.</p>
+    <div id="gDias"></div>
+    <p class="note" style="margin-top:16px">Como é calculado: potência = kWp instalados × irradiância ÷ 1.000 W/m² × fator de perdas × correção de temperatura (as placas rendem menos quando esquentam, cerca de 0,4% por °C acima de 25 °C), com corte no limite dos microinversores. A irradiância usada é a horizontal: a inclinação e a orientação do telhado não entram. Para calibrar, compare o total de alguns dias com o ShinePhone e ajuste o fator de perdas em "Conectar à estação".</p>
   </div></section>
  </div>
 
@@ -181,6 +210,9 @@ button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
         <label>Latitude<input id="fLat" inputmode="decimal"></label>
         <label>Longitude<input id="fLon" inputmode="decimal"></label>
         <label>Fator de calibração da luz<input id="fCal" inputmode="decimal"></label>
+        <label>Potência instalada (kWp)<input id="fKwp" inputmode="decimal"></label>
+        <label>Fator de perdas das placas (0 a 1)<input id="fPr" inputmode="decimal"></label>
+        <label>Limite dos microinversores (kW)<input id="fAc" inputmode="decimal"></label>
         <div class="btns"><button class="pri" type="submit">Salvar e carregar</button><button type="button" id="bSim">Usar dados simulados</button></div>
       </form>
       <p class="note">O fator de calibração compensa a cúpula difusora: num dia de céu totalmente limpo ao meio-dia, ajuste até o "% do céu limpo" ficar perto de 90–100%. As chaves ficam só neste navegador.</p>
@@ -200,7 +232,7 @@ const COND = {
   crepusculo: {nome:'Amanhecer / entardecer', cor:'#e8956a'},
   noite:      {nome:'Noite',             cor:'#1b2a55'}
 };
-const DEF = {ch:'3608423', key:'S08C6PXAOX2HTIB7', lat:-30.01, lon:-51.13, cal:1};
+const DEF = {ch:'3608423', key:'S08C6PXAOX2HTIB7', lat:-30.01, lon:-51.13, cal:1, kwp:4.88, pr:0.8, ac:4.5};
 let cfg = {...DEF};
 try { cfg = {...DEF, ...JSON.parse(localStorage.getItem('ceuCfg') || '{}')}; } catch(e) {}
 if (cfg.lat === -30.03 && cfg.lon === -51.23) { cfg.lat = DEF.lat; cfg.lon = DEF.lon; }
@@ -406,14 +438,14 @@ function draw(){
 const ro = new ResizeObserver(draw); ro.observe(svg);
 
 /* ---------- ajustes ---------- */
-function preencher(){ $('fCh').value = cfg.ch; $('fKey').value = cfg.key; $('fLat').value = cfg.lat; $('fLon').value = cfg.lon; $('fCal').value = cfg.cal; }
+function preencher(){ $('fCh').value = cfg.ch; $('fKey').value = cfg.key; $('fLat').value = cfg.lat; $('fLon').value = cfg.lon; $('fCal').value = cfg.cal; $('fKwp').value = cfg.kwp; $('fPr').value = cfg.pr; $('fAc').value = cfg.ac; }
 preencher();
 const nume = (v, d) => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? d : n; };
 $('form').addEventListener('submit', e => {
   e.preventDefault();
-  cfg = {ch:$('fCh').value.trim(), key:$('fKey').value.trim(), lat:nume($('fLat').value, DEF.lat), lon:nume($('fLon').value, DEF.lon), cal:nume($('fCal').value, 1)};
+  cfg = {ch:$('fCh').value.trim(), key:$('fKey').value.trim(), lat:nume($('fLat').value, DEF.lat), lon:nume($('fLon').value, DEF.lon), cal:nume($('fCal').value, 1), kwp:nume($('fKwp').value, DEF.kwp), pr:Math.min(1, Math.max(0.3, nume($('fPr').value, DEF.pr))), ac:nume($('fAc').value, DEF.ac)};
   try { localStorage.setItem('ceuCfg', JSON.stringify(cfg)); } catch(e) {}
-  carregar();
+  carregar().then(carregarPrev);
 });
 $('bSim').addEventListener('click', () => { cfg = {...cfg, ch:''}; preencher(); try { localStorage.setItem('ceuCfg', JSON.stringify(cfg)); } catch(e) {} carregar(); });
 
@@ -526,7 +558,67 @@ function renderPrev(){
   $('cmp').innerHTML = tiles.length ? tiles.map(t => `<div class="tile"><div class="k">${esc(t.k)}</div><div class="big">${esc(t.v)}<small>${esc(t.un)}</small></div><div class="n">${esc(t.n)}</div></div>`).join('')
     : '<p class="note">Ainda não há leituras suficientes da estação para comparar.</p>';
   draw2();
+  renderGer();
 }
+
+/* ---------- geração ---------- */
+function potencia(G, Ta){ // kW
+  if (!(G > 0)) return 0;
+  const Tc = (Ta == null ? 25 : Ta) + G*0.03125;       // célula: NOCT ~45 °C
+  return Math.min(cfg.ac, cfg.kwp * G/1000 * cfg.pr * Math.max(0.7, 1 - 0.004*(Tc - 25))); // corte nos microinversores
+}
+const kwh = v => fmt(v, v < 10 ? 1 : 0);
+let curvaEst = [], curvaPrev = [];
+function renderGer(){
+  const agora = new Date(), ini = new Date(agora); ini.setHours(0, 0, 0, 0);
+  const fim = +ini + 864e5;
+  // pela estação: integra as leituras de hoje (não cruza buracos > 20min)
+  const hojeD = dados.filter(d => d.t >= ini && d.lux != null);
+  curvaEst = hojeD.map(d => ({t:+d.t, p:potencia(d.lux*cfg.cal/LUX_POR_W, d.temp)}));
+  let eEst = 0;
+  for (let i = 1; i < curvaEst.length; i++){ const dt = (curvaEst[i].t - curvaEst[i-1].t)/3600000; if (dt <= 1/3) eEst += (curvaEst[i].p + curvaEst[i-1].p)/2*dt; }
+  // pela previsão: cada hora do Open-Meteo é a média da hora anterior
+  curvaPrev = H.filter(h => +h.t > +ini && +h.t <= fim).map(h => ({t:+h.t - 1800000, p:potencia(h.sw, h.temp), fimH:+h.t}));
+  const ePrevDia = curvaPrev.reduce((a, c) => a + c.p, 0);
+  const ePrevAte = curvaPrev.filter(c => c.fimH <= +agora).reduce((a, c) => a + c.p, 0)
+    + (() => { const c = curvaPrev.find(c => c.fimH > +agora && c.fimH - 3600000 < +agora); return c ? c.p*((+agora - (c.fimH - 3600000))/3600000) : 0; })();
+  const pAgora = curvaEst.length && agora - curvaEst[curvaEst.length-1].t < 1200000 ? curvaEst[curvaEst.length-1].p : null;
+  const dias = [0, 1, 2, 3].map(k => { const a = +ini + k*864e5; return {t:new Date(a + 432e5), e:H.filter(h => +h.t > a && +h.t <= a + 864e5).reduce((s, h) => s + potencia(h.sw, h.temp), 0)}; });
+  const tres = dias.slice(1).reduce((a, d) => a + d.e, 0);
+  $('gerLead').textContent = `Sistema de ${fmt(cfg.kwp, 2)} kWp em placas, limitado a ${fmt(cfg.ac, 1)} kW pelos microinversores, fator de perdas ${fmt(cfg.pr, 2)}. São estimativas físicas a partir da luz; o valor real está no ShinePhone.`;
+  const ts = [
+    {k:'Potência agora', v: pAgora == null ? '—' : fmt(pAgora, 2), un:'kW', n: pAgora == null ? 'sem leitura recente da estação' : `${fmt(pAgora/cfg.ac*100)}% da capacidade dos microinversores`, m: pAgora == null ? null : pAgora/cfg.ac*100},
+    {k:'Hoje até agora · estação', v: kwh(eEst), un:'kWh', n: ePrevAte > 0.05 ? `previsão para este horário: ${kwh(ePrevAte)} kWh` : 'pelas leituras de luz de hoje'},
+    {k:'Hoje · previsão', v: kwh(ePrevDia), un:'kWh', n:'dia inteiro, pela previsão'},
+    {k:'Próximos 3 dias', v: kwh(tres), un:'kWh', n:`média de ${kwh(tres/3)} kWh por dia`}
+  ];
+  $('gTiles').innerHTML = ts.map(t => `<div class="tile"><div class="k">${esc(t.k)}</div><div class="big">${esc(t.v)}<small>${esc(t.un)}</small></div><div class="n">${esc(t.n)}</div>${t.m != null ? `<div class="meter"><b style="width:${Math.min(100, t.m)}%;background:#27a35a"></b></div>` : ''}</div>`).join('');
+  const mx = Math.max(1, ...dias.map(d => d.e));
+  const sem = d => { const s = d.toLocaleDateString('pt-BR', {weekday:'long'}); return s.charAt(0).toUpperCase() + s.slice(1).replace('-feira', ''); };
+  $('gDias').innerHTML = dias.map((d, i) => `<div class="gbar"><span>${i === 0 ? 'Hoje' : i === 1 ? 'Amanhã' : esc(sem(d.t))}</span><div class="bar"><b style="width:${d.e/mx*100}%"></b></div><span class="v">${kwh(d.e)} kWh</span></div>`).join('');
+  draw3();
+}
+const svg3 = $('chart3');
+function draw3(){
+  if (!svg3.clientWidth) return;
+  const W = svg3.clientWidth, Ht = svg3.clientHeight, nar = W < 520;
+  const L = nar ? 40 : 54, R = nar ? 14 : 24, T = 10, B = 26;
+  const ini = new Date(); ini.setHours(5, 0, 0, 0); const t0 = +ini, t1 = t0 + 15*3600000;
+  const X = t => L + (t - t0)/(t1 - t0)*(W - L - R);
+  const mx = Math.max(cfg.kwp*0.6, ...curvaEst.map(c => c.p), ...curvaPrev.map(c => c.p))*1.08, Y = v => T + (Ht - T - B)*(1 - v/mx);
+  let s = `<clipPath id="cp3"><rect x="${L}" y="0" width="${W - L - R}" height="${Ht}"/></clipPath>`;
+  const passo = mx > 3 ? 1 : 0.5;
+  for (let v = 0; v <= mx; v += passo) s += `<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end" font-size="12" fill="var(--mut)">${fmt(v, passo < 1 ? 1 : 0)}</text>`;
+  s += `<text x="${L+4}" y="${T+12}" font-size="12" fill="var(--mut)">kW</text><g clip-path="url(#cp3)">`;
+  const ce = curvaEst.filter(c => c.t >= t0 - 3600000);
+  if (ce.length > 1) s += `<path d="M${X(ce[0].t)},${Y(0)} L${ce.map(c => `${X(c.t).toFixed(1)},${Y(c.p).toFixed(1)}`).join(' L')} L${X(ce[ce.length-1].t)},${Y(0)} Z" fill="#27a35a" opacity=".8"/>`;
+  if (curvaPrev.length) s += `<path d="M${curvaPrev.map(c => `${X(c.t).toFixed(1)},${Y(c.p).toFixed(1)}`).join(' L')}" fill="none" stroke="var(--blue)" stroke-width="2" stroke-dasharray="6 4"/>`;
+  const ag = Date.now(); if (ag > t0 && ag < t1) s += `<line x1="${X(ag)}" x2="${X(ag)}" y1="${T}" y2="${Ht-B}" stroke="var(--mut)" stroke-width="1"/><text x="${X(ag)+4}" y="${Ht-B-6}" font-size="12" fill="var(--mut)">agora</text>`;
+  s += '</g>';
+  for (let h = 6; h <= 20; h += nar ? 4 : 2){ const t = t0 + (h - 5)*3600000; s += `<text x="${X(t)}" y="${Ht-8}" text-anchor="middle" font-size="12" fill="var(--mut)">${String(h).padStart(2, '0')}h</text>`; }
+  svg3.innerHTML = s;
+}
+const ro3 = new ResizeObserver(draw3); ro3.observe(svg3);
 
 const svg2 = $('chart2');
 function draw2(){
@@ -560,10 +652,11 @@ const ro2 = new ResizeObserver(draw2); ro2.observe(svg2);
 
 /* ---------- abas ---------- */
 function rota(){
-  const p = location.hash === '#previsao' ? 'previsao' : 'agora';
-  $('v-agora').hidden = p !== 'agora'; $('v-previsao').hidden = p !== 'previsao';
-  $('tAgora').toggleAttribute('aria-current', p === 'agora'); $('tPrev').toggleAttribute('aria-current', p === 'previsao');
-  if (p === 'agora') $('tAgora').setAttribute('aria-current', 'page'); else $('tPrev').setAttribute('aria-current', 'page');
+  const p = {'#previsao':'previsao', '#geracao':'geracao'}[location.hash] || 'agora';
+  [['agora', 'tAgora'], ['previsao', 'tPrev'], ['geracao', 'tGer']].forEach(([v, t]) => {
+    $('v-' + v).hidden = p !== v;
+    if (p === v) $(t).setAttribute('aria-current', 'page'); else $(t).removeAttribute('aria-current');
+  });
 }
 window.addEventListener('hashchange', rota); rota();
 
